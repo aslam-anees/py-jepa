@@ -114,7 +114,10 @@ from .utils import Config, load_config, save_config
 # Avoid re-import for tab completion; import these lazily
 from . import data, inference, losses, masks, models, nn, planning, training, utils  # noqa: F401
 
+from .experiment import Experiment
+
 __all__ = [
+    "Experiment",
     "ARPredictor",
     "ActionEmbedder",
     "AttentiveClassifier",

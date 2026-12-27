@@ -6,6 +6,25 @@ A unified Python library for Joint Embedding Predictive Architecture (JEPA) mode
 
 ---
 
+## Train from a tensor
+
+Available in the source checkout (`python -m pip install -e .`). Start with a
+normalized float32 image batch. This synthetic example needs no dataset.
+
+```python
+import torch
+from pyjepa import Experiment
+
+images = torch.randn(4, 3, 32, 32)
+run = Experiment(img_size=32, patch_size=8)
+print(run.summary())
+state = run.fit(images, batch_size=2, device="cpu")
+features = run.predict(images, normalize=True)
+```
+
+[Video, export, shape guidance and troubleshooting](docs/experiment.md) ·
+[Runnable CPU example](examples/experiment.py)
+
 ## Table of Contents
 
 - [Overview](#overview)
