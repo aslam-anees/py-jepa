@@ -29,7 +29,7 @@ class VarianceRegularizer(nn.Module):
     def forward(self, preds: Sequence[torch.Tensor]) -> torch.Tensor:
         if isinstance(preds, torch.Tensor):
             preds = [preds]
-        std = sum(torch.sqrt(z.var(dim=1) + self.eps) for z in preds) / len(preds)
+        std = sum(torch.sqrt(z.var(dim=1, unbiased=z.size(1) > 1) + self.eps) for z in preds) / len(preds)
         return torch.mean(F.relu(1.0 - std))
 
 
@@ -58,7 +58,12 @@ class JEPALoss(nn.Module):
     ) -> dict[str, torch.Tensor]:
         loss_pred = prediction_loss(preds, targets, loss_exp=self.loss_exp)
         if self.reg_coeff > 0:
-            loss_reg = self.regularizer(preds)
+            from .sigreg import SIGReg
+            if isinstance(self.regularizer, SIGReg):
+                groups = [preds] if torch.is_tensor(preds) else preds
+                loss_reg = torch.stack([self.regularizer(z.transpose(0, 1)) for z in groups]).mean()
+            else:
+                loss_reg = self.regularizer(preds)
             total = loss_pred + self.reg_coeff * loss_reg
             return {"loss": total, "loss_pred": loss_pred, "loss_reg": loss_reg}
         return {"loss": loss_pred, "loss_pred": loss_pred}

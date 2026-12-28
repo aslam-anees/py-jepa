@@ -22,11 +22,13 @@ from .action_encoder import ActionEmbedder, MLPProjector
 from .ijepa import IJEPA
 from .lewm import ARPredictor, LeWM
 from .predictor import vit_predictor
-from .vit import VIT_EMBED_DIMS, vit_base, vit_giant, vit_huge, vit_large, vit_small, vit_tiny
+from .regularized import LeJEPA, TemporalJEPA
+from .vit import vit_base, vit_giant, vit_huge, vit_large, vit_micro, vit_small, vit_tiny
 from .vjepa import VJEPA
 from .wrappers import MultiMaskWrapper, PredictorMultiMaskWrapper
 
 _ENCODERS: dict[str, Callable[..., nn.Module]] = {
+    "vit_micro": vit_micro,
     "vit_tiny": vit_tiny,
     "vit_small": vit_small,
     "vit_base": vit_base,
@@ -78,7 +80,7 @@ def available_predictors() -> list[str]:
 
 
 def available_jepas() -> list[str]:
-    return sorted(_JEPAS.keys())
+    return sorted(set(_JEPAS) | {"ijepa", "vjepa", "lewm", "lejepa", "temporal"})
 
 
 def create_encoder(name: str, **kwargs: Any) -> nn.Module:
@@ -137,6 +139,13 @@ def create_jepa(
             **extra,
         )
 
+    if name == "temporal":
+        return TemporalJEPA(**extra)
+    if name not in available_jepas():
+        raise KeyError(f"unknown jepa kind {name!r}; available: {available_jepas()}")
+    if name == "lewm" and "action_dim" not in extra:
+        raise ValueError("Pass action_dim or use build_lewm() to construct a LeWM model")
+
     enc_kwargs = dict(
         img_size=img_size,
         patch_size=patch_size,
@@ -147,6 +156,12 @@ def create_jepa(
     )
     enc_kwargs.update(encoder_kwargs or {})
     enc = create_encoder(encoder, **enc_kwargs)
+
+    if name == "lejepa":
+        return LeJEPA(enc, **extra)
+    if name == "lewm":
+        extra.setdefault("emb_dim", enc.embed_dim)
+        return build_lewm(enc, pred_depth=pred_depth, **extra)
 
     pred_kwargs = dict(
         img_size=img_size,
@@ -164,6 +179,10 @@ def create_jepa(
         use_sdpa=use_sdpa,
     )
     pred_kwargs.update(predictor_kwargs or {})
+    if predictor == "vit_predictor" and pred_kwargs["predictor_embed_dim"] % pred_kwargs["num_heads"]:
+        raise ValueError(
+            "pred_embed_dim must be divisible by predictor num_heads. Override predictor_kwargs['num_heads']."
+        )
     pred = create_predictor(predictor, **pred_kwargs)
 
     if wrap_multimask:
@@ -172,12 +191,7 @@ def create_jepa(
 
     if name == "ijepa":
         return IJEPA(encoder=enc, predictor=pred)
-    if name == "vjepa":
-        return VJEPA(encoder=enc, predictor=pred)
-    if name == "lewm":
-        # LeWM has a different topology — see :func:`build_lewm` below
-        raise ValueError("Use build_lewm() to construct a LeWM model")
-    raise KeyError(f"unknown jepa kind {name!r}; available: {available_jepas() + ['ijepa', 'vjepa', 'lewm']}")
+    return VJEPA(encoder=enc, predictor=pred)
 
 
 def build_lewm(
@@ -221,12 +235,19 @@ def build_lewm(
     )
     action_encoder = ActionEmbedder(input_dim=action_dim, emb_dim=action_emb_dim)
     projector = (
-        MLPProjector(input_dim=emb_dim, hidden_dim=projector_hidden, output_dim=emb_dim, norm_fn=projector_norm)
+        MLPProjector(
+            input_dim=getattr(encoder, "embed_dim", emb_dim),
+            hidden_dim=projector_hidden,
+            output_dim=emb_dim,
+            norm_fn=projector_norm,
+        )
         if use_projector
         else None
     )
     pred_proj = (
-        MLPProjector(input_dim=emb_dim, hidden_dim=projector_hidden, output_dim=emb_dim, norm_fn=projector_norm)
+        MLPProjector(
+            input_dim=emb_dim, hidden_dim=projector_hidden, output_dim=emb_dim, norm_fn=projector_norm
+        )
         if use_pred_proj
         else None
     )

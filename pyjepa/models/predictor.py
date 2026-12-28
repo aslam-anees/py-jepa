@@ -200,6 +200,6 @@ class VisionTransformerPredictor(nn.Module):
 
 
 def vit_predictor(**kwargs) -> VisionTransformerPredictor:
-    return VisionTransformerPredictor(
-        mlp_ratio=4.0, qkv_bias=True, norm_layer=partial(nn.LayerNorm, eps=1e-6), **kwargs
-    )
+    options = dict(mlp_ratio=4.0, qkv_bias=True, norm_layer=partial(nn.LayerNorm, eps=1e-6))
+    options.update(kwargs)
+    return VisionTransformerPredictor(**options)

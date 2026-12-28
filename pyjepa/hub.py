@@ -1,9 +1,7 @@
 """Model hub — ``from_pretrained`` / ``save_pretrained`` API.
 
-This is a self-hosted registry rather than HF Hub. We keep it simple:
-each entry maps a short id like ``"ijepa-vit-tiny"`` to a factory + checkpoint
-URL (or local-only "untrained" preset). Future releases will host weights at
-``https://huggingface.co/anthropic-research/...`` or similar.
+Built-in presets initialize random weights. Register a HubEntry with a
+weights URL or load a saved directory for trained parameters.
 
 Caching: weights are cached under ``$PYJEPA_HOME`` (default ``~/.cache/pyjepa``).
 
@@ -90,30 +88,30 @@ def hub_info(model_id: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def _register_defaults() -> None:
-    from .models import build_lewm, create_jepa
+    from .models import create_jepa
 
     for size in ("tiny", "small", "base", "large"):
         register_model(HubEntry(
             id=f"ijepa-vit-{size}",
             family="ijepa",
             factory=create_jepa,
-            factory_kwargs={"kind": "ijepa", "encoder": f"vit_{size}", "img_size": 224},
+            factory_kwargs={"name": "ijepa", "encoder": f"vit_{size}", "img_size": 224},
             description=f"I-JEPA with vit_{size} encoder (untrained init).",
         ))
         register_model(HubEntry(
             id=f"vjepa-vit-{size}",
             family="vjepa",
             factory=create_jepa,
-            factory_kwargs={"kind": "vjepa", "encoder": f"vit_{size}",
+            factory_kwargs={"name": "vjepa", "encoder": f"vit_{size}",
                             "img_size": 224, "num_frames": 16},
             description=f"V-JEPA with vit_{size} encoder, 16 frames (untrained).",
         ))
         register_model(HubEntry(
             id=f"lewm-vit-{size}",
             family="lewm",
-            factory=build_lewm,
-            factory_kwargs={"encoder": f"vit_{size}", "img_size": 64,
-                            "patch_size": 8, "action_dim": 4, "depth": 4, "heads": 4},
+            factory=create_jepa,
+            factory_kwargs={"name": "lewm", "encoder": f"vit_{size}", "img_size": 64,
+                            "patch_size": 8, "action_dim": 4, "pred_depth": 4, "pred_heads": 4},
             description=f"LeWM (LeWorldModel) on 64x64 frames with vit_{size} (untrained).",
         ))
 
@@ -165,19 +163,16 @@ def from_pretrained(model_id_or_path: str, **kwargs: Any) -> nn.Module:
         )
 
     entry = _REGISTRY[model_id_or_path]
-    model = entry.build()
+    model = entry.factory(**{**entry.factory_kwargs, **kwargs})
+    model._pyjepa_overrides = kwargs
 
     if entry.weights_url:
         fname = entry.id + ".bin"
         local = _download(entry.weights_url, _cache_dir() / fname)
-        try:
-            sd = torch.load(local, map_location="cpu")
-            if isinstance(sd, dict) and "state_dict" in sd:
-                sd = sd["state_dict"]
-            model.load_state_dict(sd, strict=False)
-        except Exception as e:
-            import warnings
-            warnings.warn(f"Failed to load weights for {model_id_or_path}: {e}")
+        sd = torch.load(local, map_location="cpu", weights_only=True)
+        if isinstance(sd, dict) and "state_dict" in sd:
+            sd = sd["state_dict"]
+        model.load_state_dict(sd)
 
     # Attach helper methods if not already on the model class
     _attach_save_pretrained(model)
@@ -193,6 +188,7 @@ def save_pretrained(model: nn.Module, save_dir: str | os.PathLike) -> Path:
 
     config = {
         "pyjepa_version": __version__,
+        "overrides": getattr(model, "_pyjepa_overrides", {}),
         "model_class": type(model).__name__,
         "model_id": getattr(model, "_pyjepa_id", None),
         "family": getattr(model, "_pyjepa_family", None),
@@ -213,9 +209,13 @@ def _load_local(path: Path) -> nn.Module:
             f"Local config.json must reference a known hub id "
             f"(got {model_id!r}). Re-save with save_pretrained()."
         )
-    model = _REGISTRY[model_id].build()
-    sd = torch.load(path / "pytorch_model.bin", map_location="cpu")
-    model.load_state_dict(sd, strict=False)
+    entry = _REGISTRY[model_id]
+    overrides = config.get("overrides", {})
+    model = entry.factory(**{**entry.factory_kwargs, **overrides})
+    model._pyjepa_overrides = overrides
+    model._pyjepa_family = entry.family
+    sd = torch.load(path / "pytorch_model.bin", map_location="cpu", weights_only=True)
+    model.load_state_dict(sd)
     _attach_save_pretrained(model)
     model._pyjepa_id = model_id  # type: ignore[attr-defined]
     return model

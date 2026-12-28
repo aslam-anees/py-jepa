@@ -32,20 +32,16 @@ def rollout_latent(
 
     Returns ``(B, T_total + 1, D)`` predicted embeddings.
     """
-    initial = dict(initial)
-    initial["action"] = actions[:, : initial["pixels"].size(1)]
-    out = model.encode(initial)
-    emb = out["emb"]  # (B, T_ctx, D)
-
-    act_full = model.action_encoder(actions)  # (B, T_total, A_emb)
-    T_total = actions.size(1)
-    for t in range(initial["pixels"].size(1), T_total):
-        ctx_emb = emb[:, -history_size:]
-        ctx_act = act_full[:, t - history_size + 1 : t + 1]
-        if ctx_act.size(1) < history_size:
-            pad = act_full[:, : history_size - ctx_act.size(1)]
-            ctx_act = torch.cat([pad, ctx_act], dim=1)
-        pred = model.predict(ctx_emb, ctx_act)[:, -1:]
+    pixels = initial["pixels"]
+    if (pixels.ndim != 5 or actions.ndim != 3 or pixels.size(0) != actions.size(0)
+            or not 1 <= pixels.size(1) <= actions.size(1) or history_size < 1):
+        raise ValueError("Expected (B,T,C,H,W) and (B,S,A) with 1 <= T <= S and positive history_size")
+    context = pixels.size(1)
+    emb = model.encode({**initial, "action": actions[:, :context]})["emb"]
+    act_full = model.action_encoder(actions)
+    for end in range(context, actions.size(1) + 1):
+        start = max(0, end - history_size)
+        pred = model.predict(emb[:, start:end], act_full[:, start:end])[:, -1:]
         emb = torch.cat([emb, pred], dim=1)
     return emb
 

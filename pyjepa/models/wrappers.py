@@ -61,5 +61,6 @@ class PredictorMultiMaskWrapper(nn.Module):
         for i, (mc, mt) in enumerate(zip(masks_ctxt, masks_tgt)):
             # slice the slab corresponding to this context-mask variant
             ci = ctxt[i * N : (i + 1) * N]
-            outs.append(self.backbone(ci, tgt, [mc], [mt], mask_index=i))
+            target = tgt[i] if isinstance(tgt, (list, tuple)) else tgt
+            outs.append(self.backbone(ci, target, [mc], [mt], mask_index=i))
         return outs

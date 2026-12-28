@@ -7,6 +7,7 @@ user-supplied example input.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
@@ -21,6 +22,18 @@ logger = get_logger()
 # ---------------------------------------------------------------------------
 # ONNX
 # ---------------------------------------------------------------------------
+
+def to_pt2(model: nn.Module, output_path: str | Path, example_input: torch.Tensor) -> Path:
+    """Save a fixed-shape inference graph for torch.export.load()."""
+    if not hasattr(torch.export, "save"):
+        raise ValueError("Install a PyTorch version with torch.export.save for PT2 export")
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    module = deepcopy(model).cpu().eval()
+    program = torch.export.export(module, (example_input.detach().cpu(),))
+    torch.export.save(program, str(path))
+    return path
+
 
 def to_onnx(
     model: nn.Module,
@@ -84,6 +97,8 @@ def to_torchscript(
     Tracing requires an example input; scripting requires the model to be
     fully script-compatible (no dynamic Python control flow).
     """
+    if method in ("trace", "script") and not hasattr(torch.jit, method):
+        raise ValueError(f"This PyTorch build lacks torch.jit.{method}. Use to_pt2 or --format pt2.")
     if method not in ("trace", "script"):
         raise ValueError("method must be 'trace' or 'script'")
 
@@ -144,6 +159,8 @@ def to_coreml(
     Requires ``coremltools`` to be installed.
     """
     try:
+        if not hasattr(torch.jit, "trace"):
+            raise ValueError("CoreML conversion requires a PyTorch build with torch.jit.trace")
         import coremltools as ct
     except ImportError as e:
         raise ImportError(

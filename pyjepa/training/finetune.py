@@ -143,11 +143,7 @@ class LinearProbeTrainer(BaseTrainer):
             loss_b = F.cross_entropy(logits, y_b, label_smoothing=self.ft_config.label_smoothing) if lam < 1.0 else 0.0
             loss = lam * loss_a + (1 - lam) * loss_b if lam < 1.0 else loss_a
 
-        self.scaler.scale(loss).backward()
-        self.scaler.unscale_(self.optimizer)
-        self.clip_grads(self.model.parameters())
-        self.scaler.step(self.optimizer)
-        self.scaler.update()
+        self.backward_step(loss)
 
         with torch.no_grad():
             pred = logits.argmax(dim=-1)

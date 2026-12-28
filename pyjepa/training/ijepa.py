@@ -87,6 +87,10 @@ class IJEPATrainer(BaseTrainer):
         )
         self.loss_fn = JEPALoss(loss_exp=ijepa_config.loss_exp, reg_coeff=ijepa_config.reg_coeff)
 
+    def val_step(self, batch):
+        data, masks_enc, masks_pred = _unpack(batch)
+        return self.loss_fn(*self.model(_extract_pixels(data), masks_enc, masks_pred))
+
     def train_step(self, batch: Any) -> dict:
         # Two valid input shapes from the mask collator:
         #  (clips_tensor, masks_enc, masks_pred)
@@ -103,11 +107,7 @@ class IJEPATrainer(BaseTrainer):
             out = self.loss_fn(preds, targets)
             loss = out["loss"]
 
-        self.scaler.scale(loss).backward()
-        self.scaler.unscale_(self.optimizer)
-        grad_norm = self.clip_grads(self.model.parameters())
-        self.scaler.step(self.optimizer)
-        self.scaler.update()
+        grad_norm = self.backward_step(loss)
 
         m = self.ema.update()
 
@@ -156,8 +156,9 @@ def train_ijepa(
     **extra,
 ):
     """One-call I-JEPA pre-training. Returns the final TrainState."""
+    options = {key: extra.pop(key) for key in IJEPAConfig.__dataclass_fields__ if key in extra}
     train_cfg = TrainConfig(output_dir=output_dir, device=device, epochs=epochs, amp_dtype=amp_dtype, **extra)
-    ijepa_cfg = IJEPAConfig(lr=lr, weight_decay=weight_decay, reg_coeff=reg_coeff)
+    ijepa_cfg = IJEPAConfig(lr=lr, weight_decay=weight_decay, reg_coeff=reg_coeff, **options)
     ipe = len(train_loader) if hasattr(train_loader, "__len__") else 1000
     trainer = IJEPATrainer(model, train_cfg, ijepa_cfg, iterations_per_epoch=ipe)
     return trainer.fit(train_loader, val_loader)

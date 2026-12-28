@@ -74,6 +74,7 @@ from .models import (
     vit_huge,
     vit_large,
     vit_small,
+    vit_micro,
     vit_tiny,
 )
 from .nn import AttentiveClassifier, AttentivePooler
@@ -121,8 +122,16 @@ from . import quantize, export, distributed, loggers, serve as _serve_module
 # Avoid re-import for tab completion; import these lazily
 from . import data, inference, losses, masks, models, nn, planning, training, utils  # noqa: F401
 
+from .diagnostics import embedding_stats
 from .experiment import Experiment
+from .models.regularized import LeJEPA, TemporalJEPA
+from .training.regularized import ObjectiveTrainer
+
 __all__ = [
+    "embedding_stats",
+    "LeJEPA",
+    "TemporalJEPA",
+    "ObjectiveTrainer",
     "Experiment",
     "ARPredictor",
     "ActionEmbedder",
@@ -221,5 +230,6 @@ __all__ = [
     "vit_huge",
     "vit_large",
     "vit_small",
+    "vit_micro",
     "vit_tiny",
 ]

@@ -12,7 +12,10 @@ from .ijepa import IJEPAConfig, IJEPATrainer, train_ijepa
 from .lewm import LeWMConfig, LeWMTrainer, train_lewm
 from .vjepa import VJEPAConfig, VJEPATrainer, train_vjepa
 
+from .regularized import ObjectiveTrainer
+
 __all__ = [
+    "ObjectiveTrainer",
     "BaseTrainer",
     "FinetuneConfig",
     "IJEPAConfig",

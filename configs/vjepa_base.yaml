@@ -61,3 +61,6 @@ training:
   grad_clip: 1.0
 
   compile_model: false
+
+data:
+  root: ./videos

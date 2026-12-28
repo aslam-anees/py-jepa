@@ -91,6 +91,8 @@ class LeWMTrainer(BaseTrainer):
 
             ctx_emb = emb[:, : cfg.history_size]
             ctx_act = act_emb[:, : cfg.history_size]
+            if emb.size(1) != cfg.history_size + cfg.num_preds:
+                raise ValueError("Set trajectory window = history_size + num_preds")
             tgt_emb = emb[:, cfg.num_preds :]
             pred_emb = self.model.predict(ctx_emb, ctx_act)
 
@@ -98,11 +100,7 @@ class LeWMTrainer(BaseTrainer):
             loss_sig = self.sigreg(emb.transpose(0, 1))
             loss = loss_pred + cfg.sigreg_weight * loss_sig
 
-        self.scaler.scale(loss).backward()
-        self.scaler.unscale_(self.optimizer)
-        grad_norm = self.clip_grads(self.model.parameters())
-        self.scaler.step(self.optimizer)
-        self.scaler.update()
+        grad_norm = self.backward_step(loss)
 
         return {
             "loss": loss.detach(),
@@ -142,8 +140,9 @@ def train_lewm(
     **extra,
 ):
     """One-call LeWM training. Returns final TrainState."""
+    options = {key: extra.pop(key) for key in LeWMConfig.__dataclass_fields__ if key in extra}
     train_cfg = TrainConfig(output_dir=output_dir, device=device, epochs=epochs, amp_dtype=amp_dtype, **extra)
-    lewm_cfg = LeWMConfig(lr=lr, sigreg_weight=sigreg_weight, history_size=history_size)
+    lewm_cfg = LeWMConfig(lr=lr, sigreg_weight=sigreg_weight, history_size=history_size, **options)
     ipe = len(train_loader) if hasattr(train_loader, "__len__") else 1000
     trainer = LeWMTrainer(model, train_cfg, lewm_cfg, iterations_per_epoch=ipe)
     return trainer.fit(train_loader, val_loader)

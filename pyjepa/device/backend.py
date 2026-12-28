@@ -72,6 +72,7 @@ def autocast_dtype_for(device: torch.device, prefer: str = "auto") -> Optional[t
     ``prefer`` accepts ``"auto"``, ``"bf16"``, ``"fp16"``, ``"fp32"``, ``"none"``.
     Returns ``None`` when autocast should be disabled.
     """
+    prefer = {"float16": "fp16", "bfloat16": "bf16", "float32": "fp32"}.get(prefer, prefer)
     if prefer in ("none", "fp32"):
         return None
     if prefer == "bf16":
@@ -120,7 +121,7 @@ def get_device(prefer: Optional[str] = None) -> torch.device:
         ``"auto"``, ``"cuda"``, ``"cuda:0"``, ``"mps"``, ``"cpu"``,
         ``"xpu"`` (Intel GPUs), or a fully-formed device string.
     """
-    if prefer is None:
+    if prefer is None or prefer == "auto":
         prefer = os.environ.get("PYJEPA_DEVICE", "auto")
 
     if prefer != "auto":

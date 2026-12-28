@@ -2,3 +2,7 @@ include README.md
 include LICENSE
 recursive-include pyjepa *.py
 recursive-include configs *.yaml
+
+recursive-include tests *.py
+recursive-include docs *.md
+recursive-include examples *.py

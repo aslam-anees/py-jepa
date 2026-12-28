@@ -173,5 +173,5 @@ class MetricTracker:
         if self._csv_fh is not None:
             try:
                 self._csv_fh.close()
-            except Exception:
-                pass
+            finally:
+                self._csv_writer = self._csv_fh = None

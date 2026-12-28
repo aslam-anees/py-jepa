@@ -27,12 +27,12 @@ from typing import Any, Optional, Union
 import torch
 import torch.nn as nn
 
-from .device.backend import get_device, to_device
-
+from .device.backend import get_device
 
 # ---------------------------------------------------------------------------
 # Base pipeline
 # ---------------------------------------------------------------------------
+
 
 class Pipeline:
     """Common machinery: model + device + preprocess + postprocess."""
@@ -46,8 +46,8 @@ class Pipeline:
         dtype: Optional[torch.dtype] = None,
     ) -> None:
         self.device = get_device(device) if isinstance(device, (str, type(None))) else device
-        self.dtype  = dtype or torch.float32
-        self.model  = model.to(self.device).eval()
+        self.dtype = dtype or torch.float32
+        self.model = model.to(device=self.device, dtype=self.dtype).eval()
 
     def preprocess(self, inputs: Any) -> torch.Tensor:
         """Default: assume the user gave us a tensor or list/numpy array."""
@@ -65,7 +65,7 @@ class Pipeline:
 
     @torch.no_grad()
     def __call__(self, inputs: Any, **kwargs: Any) -> Any:
-        x   = self.preprocess(inputs)
+        x = self.preprocess(inputs)
         out = self.forward(x, **kwargs)
         return self.postprocess(out)
 
@@ -73,6 +73,7 @@ class Pipeline:
 # ---------------------------------------------------------------------------
 # Image feature extraction
 # ---------------------------------------------------------------------------
+
 
 class FeatureExtractionPipeline(Pipeline):
     """Embed an image (or batch of images) into a dense vector.
@@ -90,20 +91,25 @@ class FeatureExtractionPipeline(Pipeline):
             x = torch.as_tensor(x)
             if x.ndim == 3 and x.shape[-1] in (1, 3):
                 x = x.permute(2, 0, 1)
+            elif x.ndim == 4 and x.shape[-1] in (1, 3):
+                x = x.permute(0, 3, 1, 2)
+        if x.dtype == torch.uint8:
             x = x.float() / 255.0
         if x.ndim == 3:
             x = x.unsqueeze(0)
         return x.to(self.device, dtype=self.dtype)
 
     def forward(self, x: torch.Tensor, pool: str = "mean") -> torch.Tensor:
-        feats = self.model(x)                 # (B, N, D) or (B, D)
+        feats = self.model(x)  # (B, N, D) or (B, D)
         if feats.ndim == 3:
             if pool == "mean":
                 feats = feats.mean(dim=1)
             elif pool == "cls":
                 feats = feats[:, 0]
-            elif pool == "none":
-                pass
+            elif pool == "max":
+                feats = feats.amax(1)
+            elif pool != "none":
+                raise ValueError(f"Unknown pooling {pool}")
         return feats
 
     def postprocess(self, out: torch.Tensor) -> torch.Tensor:
@@ -113,6 +119,7 @@ class FeatureExtractionPipeline(Pipeline):
 # ---------------------------------------------------------------------------
 # Video embedding
 # ---------------------------------------------------------------------------
+
 
 class VideoEmbeddingPipeline(Pipeline):
     """Embed a video clip into a dense vector.
@@ -125,9 +132,9 @@ class VideoEmbeddingPipeline(Pipeline):
 
     def preprocess(self, inputs: Any) -> torch.Tensor:
         x = torch.as_tensor(inputs)
-        if x.dtype != torch.float32:
+        if x.dtype == torch.uint8:
             x = x.float() / 255.0
-        if x.ndim == 4:           # (T, C, H, W)
+        if x.ndim == 4:  # (T, C, H, W)
             x = x.unsqueeze(0)
         # (B, T, C, H, W) → (B, C, T, H, W)
         x = x.permute(0, 2, 1, 3, 4)
@@ -146,6 +153,7 @@ class VideoEmbeddingPipeline(Pipeline):
 # ---------------------------------------------------------------------------
 # World-model rollout
 # ---------------------------------------------------------------------------
+
 
 class WorldModelRolloutPipeline(Pipeline):
     """Run an LeWM forward in latent space for an action sequence.
@@ -166,10 +174,17 @@ class WorldModelRolloutPipeline(Pipeline):
 
     @torch.no_grad()
     def __call__(self, initial_obs: Any, actions: Any) -> torch.Tensor:  # noqa: D401
-        obs    = self.preprocess(initial_obs).unsqueeze(0) if initial_obs.ndim == 3 else self.preprocess(initial_obs)
-        acts   = to_device(torch.as_tensor(actions).float(), self.device)
         from .inference.rollout import rollout_latent
-        return rollout_latent(self.model, obs, acts).detach().cpu()
+
+        obs = self.preprocess(initial_obs)
+        if obs.ndim == 3:
+            obs = obs.unsqueeze(0)
+        if obs.ndim == 4:
+            obs = obs.unsqueeze(1)
+        acts = self.preprocess(actions)
+        if acts.ndim == 2:
+            acts = acts.unsqueeze(0)
+        return rollout_latent(self.model, {"pixels": obs}, acts, self.model.history_size).cpu()
 
 
 # ---------------------------------------------------------------------------
@@ -177,9 +192,9 @@ class WorldModelRolloutPipeline(Pipeline):
 # ---------------------------------------------------------------------------
 
 _TASK_REGISTRY: dict[str, type[Pipeline]] = {
-    "feature-extraction":  FeatureExtractionPipeline,
-    "image-embedding":     FeatureExtractionPipeline,
-    "video-embedding":     VideoEmbeddingPipeline,
+    "feature-extraction": FeatureExtractionPipeline,
+    "image-embedding": FeatureExtractionPipeline,
+    "video-embedding": VideoEmbeddingPipeline,
     "world-model-rollout": WorldModelRolloutPipeline,
 }
 
@@ -211,9 +226,7 @@ def pipeline(
         A callable :class:`Pipeline` instance.
     """
     if task not in _TASK_REGISTRY:
-        raise ValueError(
-            f"Unknown task {task!r}. Available: {available_pipelines()}"
-        )
+        raise ValueError(f"Unknown task {task!r}. Available: {available_pipelines()}")
     cls = _TASK_REGISTRY[task]
 
     if model is None:
@@ -221,8 +234,11 @@ def pipeline(
 
     if isinstance(model, str):
         from .hub import from_pretrained
+
         model_obj = from_pretrained(model)
     else:
         model_obj = model
 
+    if cls is not WorldModelRolloutPipeline and hasattr(model_obj, "predictor"):
+        model_obj = getattr(model_obj, "encoder", model_obj)
     return cls(model_obj, device=device, dtype=dtype, **kwargs)

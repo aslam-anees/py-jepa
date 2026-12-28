@@ -35,12 +35,17 @@ from .vit import (
     vit_huge,
     vit_large,
     vit_small,
+    vit_micro,
     vit_tiny,
 )
 from .vjepa import VJEPA
 from .wrappers import MultiMaskWrapper, PredictorMultiMaskWrapper
 
+from .regularized import LeJEPA, TemporalJEPA
+
 __all__ = [
+    "LeJEPA",
+    "TemporalJEPA",
     "ARPredictor",
     "ActionEmbedder",
     "IJEPA",
@@ -67,5 +72,6 @@ __all__ = [
     "vit_huge",
     "vit_large",
     "vit_small",
+    "vit_micro",
     "vit_tiny",
 ]

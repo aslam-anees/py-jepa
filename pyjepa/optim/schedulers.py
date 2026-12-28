@@ -105,6 +105,12 @@ class LinearSchedule:
         self._step += 1
         return self.start + progress * (self.end - self.start)
 
+    def state_dict(self):
+        return {"step": self._step}
+
+    def load_state_dict(self, state):
+        self._step = state["step"]
+
     def __iter__(self):
         return self
 

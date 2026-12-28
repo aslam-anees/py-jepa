@@ -38,8 +38,8 @@ torch.testing.assert_close(restored.predict(clips, normalize=True), vectors)
   normalization at training and inference. Resize to square images first.
 - Choose at least two patches per side. Frame count must divide evenly into
   tubelets (default length 2). Masking samples random patches across the grid.
-- `fit` shuffles samples, builds masks and returns TrainState. Each call builds a
-  fresh optimizer for the current weights. Use separate output directories for
+- `fit` shuffles samples, builds masks and returns TrainState. By default each call builds a
+  fresh optimizer. Use `resume=True` to restore the last checkpoint. Use separate output directories for
   independent runs. Reduce batch size first if accelerator memory is tight.
 - `predict` uses the encoder's device, restores its mode and returns CPU tensors
   in input order. Mean or max pooling yields N × D. No pooling yields N × tokens × D.

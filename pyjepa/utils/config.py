@@ -43,10 +43,14 @@ class Config(dict):
         return self
 
     def to_dict(self) -> dict:
-        out: dict[str, Any] = {}
-        for k, v in self.items():
-            out[k] = v.to_dict() if isinstance(v, Config) else v
-        return out
+        def plain(value):
+            if isinstance(value, dict):
+                return {k: plain(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [plain(v) for v in value]
+            return value
+
+        return plain(self)
 
     def get(self, key: str, default: Any = None) -> Any:  # type: ignore[override]
         # Support dotted lookup: cfg.get("data.batch_size")

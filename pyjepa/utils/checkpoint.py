@@ -1,8 +1,7 @@
 """Checkpoint save/load that keeps the training loop honest about state.
 
 We deliberately save *both* the raw state_dict (portable) and the full training
-state (optimizer, scheduler, scaler, EMA momentum, epoch, step) so resumption is
-bit-identical.
+state (optimizer, scheduler, scaler, EMA momentum, epoch, step) for epoch-boundary resumption.
 """
 
 from __future__ import annotations
@@ -50,16 +49,12 @@ def rotate(path: Union[str, Path], keep_last: int) -> None:
             logger.warning(f"failed to rotate checkpoint: {e}")
 
 
-def load_checkpoint(path: Union[str, Path], map_location: Any = "cpu") -> dict:
-    """Load a checkpoint dict. Tries weights_only=True first (safer), falls back."""
+def load_checkpoint(path: Union[str, Path], map_location: Any = "cpu", *, weights_only: bool = True) -> dict:
+    """Load a checkpoint dict. Use weights_only=False only for trusted legacy objects."""
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(path)
-    try:
-        return torch.load(path, map_location=map_location, weights_only=True)
-    except Exception:
-        return torch.load(path, map_location=map_location, weights_only=False)
-
+    return torch.load(path, map_location=map_location, weights_only=weights_only)
 
 def load_state_dict(module: torch.nn.Module, state: dict, strict: bool = False, prefix: str = "") -> None:
     """Load ``state`` into ``module``, optionally stripping a leading prefix.

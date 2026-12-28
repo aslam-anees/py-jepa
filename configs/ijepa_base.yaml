@@ -56,3 +56,6 @@ training:
 
   # torch.compile (CUDA only; set false on MPS)
   compile_model: false
+
+data:
+  root: ./images

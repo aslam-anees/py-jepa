@@ -21,6 +21,7 @@ Environment variables::
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import textwrap
 import time
@@ -28,10 +29,10 @@ from pathlib import Path
 
 from ._version import __version__
 
-
 # ---------------------------------------------------------------------------
 # Subcommands
 # ---------------------------------------------------------------------------
+
 
 def _cmd_version(args: argparse.Namespace) -> int:
     print(f"pyjepa {__version__}")
@@ -60,11 +61,12 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
     encoders = available_encoders()
     predictors = available_predictors()
-    builtins = ["ijepa", "vjepa", "lewm"]
-    extras = available_jepas()
+    builtins = ["ijepa", "vjepa", "lewm", "lejepa", "temporal"]
+    extras = sorted(set(available_jepas()) - set(builtins))
 
     print(f"\n  Encoders ({len(encoders)}):")
     from .models.vit import VIT_EMBED_DIMS
+
     for name in encoders:
         dim = VIT_EMBED_DIMS.get(name, "?")
         print(f"    {name:<16} embed_dim={dim}")
@@ -75,9 +77,11 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
     print(f"\n  Models ({len(builtins) + len(extras)}):")
     descs = {
+        "lejepa": "Multi-view image alignment with SIGReg",
+        "temporal": "Causal time-series prediction in latent space",
         "ijepa": "Image JEPA -- masked prediction in latent space with EMA target encoder",
         "vjepa": "Video JEPA -- spatiotemporal masking for video representation learning",
-        "lewm":  "LeWorldModel -- end-to-end world model from pixels (MSE + SIGReg)",
+        "lewm": "LeWorldModel -- end-to-end world model from pixels (MSE + SIGReg)",
     }
     for name in builtins:
         print(f"    {name:<16} {descs.get(name, '')}")
@@ -121,9 +125,10 @@ def _cmd_summary(args: argparse.Namespace) -> int:
 def _cmd_benchmark(args: argparse.Namespace) -> int:
     """Run a quick throughput benchmark on the selected device."""
     import torch
-    from .device import get_device, device_info
+
+    from .device import device_info, get_device
     from .models import create_encoder
-    from .utils.formatting import _banner, _kv_table, _hrule
+    from .utils.formatting import _banner, _hrule, _kv_table
 
     device = get_device(args.device or "auto")
     info = device_info(device)
@@ -134,13 +139,17 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
     iters = 20
 
     print(_banner("pyjepa -- Throughput Benchmark", width=76))
-    print(_kv_table([
-        ("Encoder:", encoder_name),
-        ("Image size:", f"{img_size}x{img_size}"),
-        ("Batch size:", str(batch_size)),
-        ("Device:", str(device)),
-        ("Backend:", info.backend),
-    ]))
+    print(
+        _kv_table(
+            [
+                ("Encoder:", encoder_name),
+                ("Image size:", f"{img_size}x{img_size}"),
+                ("Batch size:", str(batch_size)),
+                ("Device:", str(device)),
+                ("Backend:", info.backend),
+            ]
+        )
+    )
     print()
 
     model = create_encoder(encoder_name, img_size=img_size, patch_size=16).to(device).eval()
@@ -177,35 +186,111 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
     imgs_per_sec = batch_size / (sum(times) / len(times))
     total_params = sum(p.numel() for p in model.parameters())
 
-    print(_kv_table([
-        ("Parameters:", f"{total_params:,}"),
-        ("Avg latency:", f"{avg_ms:.1f} ms/batch"),
-        ("Min latency:", f"{min_ms:.1f} ms/batch"),
-        ("Max latency:", f"{max_ms:.1f} ms/batch"),
-        ("Throughput:", f"{imgs_per_sec:.1f} images/sec"),
-    ]))
+    print(
+        _kv_table(
+            [
+                ("Parameters:", f"{total_params:,}"),
+                ("Avg latency:", f"{avg_ms:.1f} ms/batch"),
+                ("Min latency:", f"{min_ms:.1f} ms/batch"),
+                ("Max latency:", f"{max_ms:.1f} ms/batch"),
+                ("Throughput:", f"{imgs_per_sec:.1f} images/sec"),
+            ]
+        )
+    )
     print(_hrule(76, "-"))
     return 0
 
 
+def _cmd_debug(args):
+    import json
+
+    import torch
+
+    from .device import get_device
+    from .experiment import Experiment
+
+    if args.checkpoint:
+        run = Experiment.load(args.checkpoint)
+    else:
+        run = Experiment(args.kind, img_size=32, patch_size=8, num_frames=4 if args.kind == "vjepa" else 1)
+    run.model.to(get_device(args.device))
+    shape = [8 if size is None else size for size in run.shape]
+    report = run.debug(torch.randn(4, *shape))
+    report["device"] = str(next(run.model.parameters()).device)
+    if args.json:
+        print(json.dumps(report))
+    else:
+        print(f"PyJEPA  /  {run.kind}  /  synthetic inference")
+        for key, value in report.items():
+            print(
+                f"  {key.replace('_', ' '):<18} {value:.5g}"
+                if isinstance(value, float)
+                else f"  {key.replace('_', ' '):<18} {value}"
+            )
+    return int(not report["finite"] or report.get("collapsed", False))
+
+
 def _cmd_train(args: argparse.Namespace) -> int:
-    from .utils.config import load_config
+    from .device import seed_all
+    from .utils.config import Config, load_config
     from .utils.logging import get_logger
 
-    logger = get_logger()
-    cfg = load_config(args.config)
+    raw = load_config(args.config)
+    seed = int(raw.get("seed", raw.get("training.seed", os.getenv("PYJEPA_SEED", "0"))))
+    seed_all(seed)
+    if raw.get("model.type", args.kind) != args.kind:
+        raise ValueError("model.type does not match the requested training kind")
+    if args.kind in ("lejepa", "temporal"):
+        import torch
 
-    if args.kind == "ijepa":
-        return _run_ijepa(cfg, logger)
-    if args.kind == "vjepa":
-        return _run_vjepa(cfg, logger)
-    if args.kind == "lewm":
-        return _run_lewm(cfg, logger)
-    raise ValueError(f"unknown training kind {args.kind!r}")
+        from .experiment import Experiment
+
+        if not raw.get("data.path"):
+            raise ValueError("Set data.path to a saved float32 tensor in the YAML file")
+        options = raw.get("model", Config()).to_dict()
+        options.pop("type", None)
+        run = Experiment(args.kind, **options)
+        x = torch.load(raw.data.path, map_location="cpu", weights_only=True)
+        training = dict(raw.get("training", {}))
+        training.setdefault("seed", seed)
+        run.fit(x, **training)
+        run.save(Path(training.get("output_dir", "runs/experiment")) / "experiment.pt")
+        return 0
+
+    cfg = Config({**raw.get("model", {}), **raw.get("training", {}), **raw})
+    cfg.seed = seed
+    if not cfg.get("data.path" if args.kind == "lewm" else "data.root"):
+        raise ValueError("Set data.path for HDF5 or data.root for images/video in the YAML file")
+    if "mask" in raw:
+        mask = raw.mask
+        cfg.mask_type = mask.type
+        cfg.masks = mask.get(
+            "masks",
+            [
+                dict(
+                    spatial_scale=mask.get("pred_mask_scale", [0.15, 0.2]),
+                    aspect_ratio=mask.get("aspect_ratio", [0.75, 1.5]),
+                    num_blocks=mask.get("num_pred_masks", 1),
+                )
+            ],
+        )
+    return {"ijepa": _run_ijepa, "vjepa": _run_vjepa, "lewm": _run_lewm}[args.kind](cfg, get_logger())
+
+
+def _training_options(cfg):
+    from .training import IJEPAConfig, LeWMConfig, TrainConfig
+
+    family = LeWMConfig if "action_dim" in cfg else IJEPAConfig
+    keys = set(TrainConfig.__dataclass_fields__) | set(family.__dataclass_fields__)
+    return {
+        key: cfg[key]
+        for key in keys
+        if key in cfg
+        and key not in ("epochs", "output_dir", "device", "lr", "reg_coeff", "sigreg_weight", "history_size")
+    }
 
 
 def _run_ijepa(cfg, logger) -> int:
-    import torch
     from torch.utils.data import DataLoader
 
     from .data import ImageDataset, build_image_transform
@@ -238,7 +323,19 @@ def _run_ijepa(cfg, logger) -> int:
         patch_size=cfg.get("patch_size", 16),
         pred_depth=cfg.get("pred_depth", 6),
         pred_embed_dim=cfg.get("pred_embed_dim", 384),
-        num_mask_tokens=len(cfg.get("masks", [{}, {}])),
+        **{
+            k: cfg[k]
+            for k in (
+                "use_sdpa",
+                "use_mask_tokens",
+                "uniform_power",
+                "zero_init_mask_tokens",
+                "encoder_kwargs",
+                "predictor_kwargs",
+            )
+            if k in cfg
+        },
+        num_mask_tokens=cfg.get("num_mask_tokens", len(cfg.get("masks", [{}, {}]))),
     )
     print(model_summary(model, depth=1))
 
@@ -247,10 +344,10 @@ def _run_ijepa(cfg, logger) -> int:
         loader,
         epochs=cfg.get("epochs", 100),
         lr=cfg.get("lr", 1e-3),
-        weight_decay=cfg.get("weight_decay", 0.04),
         reg_coeff=cfg.get("reg_coeff", 0.0),
         output_dir=cfg.get("output_dir", "runs/ijepa"),
         device=cfg.get("device", "auto"),
+        **_training_options(cfg),
     )
     return 0
 
@@ -276,14 +373,18 @@ def _run_vjepa(cfg, logger) -> int:
     masks_cfg = cfg.get("masks", [{"spatial_scale": [0.15, 0.2], "temporal_scale": [1.0, 1.0]}])
     if mask_type == "tube":
         collator = RandomTubeMaskCollator(
-            cfgs_mask=masks_cfg, crop_size=cfg.get("img_size", 224),
-            num_frames=cfg.get("num_frames", 16), patch_size=cfg.get("patch_size", 16),
+            cfgs_mask=masks_cfg,
+            crop_size=cfg.get("img_size", 224),
+            num_frames=cfg.get("num_frames", 16),
+            patch_size=cfg.get("patch_size", 16),
             tubelet_size=cfg.get("tubelet_size", 2),
         )
     else:
         collator = MultiBlock3DMaskCollator(
-            cfgs_mask=masks_cfg, crop_size=cfg.get("img_size", 224),
-            num_frames=cfg.get("num_frames", 16), patch_size=cfg.get("patch_size", 16),
+            cfgs_mask=masks_cfg,
+            crop_size=cfg.get("img_size", 224),
+            num_frames=cfg.get("num_frames", 16),
+            patch_size=cfg.get("patch_size", 16),
             tubelet_size=cfg.get("tubelet_size", 2),
         )
 
@@ -306,7 +407,19 @@ def _run_vjepa(cfg, logger) -> int:
         tubelet_size=cfg.get("tubelet_size", 2),
         pred_depth=cfg.get("pred_depth", 6),
         pred_embed_dim=cfg.get("pred_embed_dim", 384),
-        num_mask_tokens=len(masks_cfg),
+        **{
+            k: cfg[k]
+            for k in (
+                "use_sdpa",
+                "use_mask_tokens",
+                "uniform_power",
+                "zero_init_mask_tokens",
+                "encoder_kwargs",
+                "predictor_kwargs",
+            )
+            if k in cfg
+        },
+        num_mask_tokens=cfg.get("num_mask_tokens", len(masks_cfg)),
     )
     print(model_summary(model, depth=1))
 
@@ -315,10 +428,10 @@ def _run_vjepa(cfg, logger) -> int:
         loader,
         epochs=cfg.get("epochs", 100),
         lr=cfg.get("lr", 1e-3),
-        weight_decay=cfg.get("weight_decay", 0.04),
         reg_coeff=cfg.get("reg_coeff", 0.0),
         output_dir=cfg.get("output_dir", "runs/vjepa"),
         device=cfg.get("device", "auto"),
+        **_training_options(cfg),
     )
     return 0
 
@@ -333,7 +446,7 @@ def _run_lewm(cfg, logger) -> int:
 
     dataset = HDF5TrajectoryDataset(
         cfg.data.path,
-        window=cfg.get("window", 8),
+        window=cfg.get("window", cfg.get("history_size", 3) + cfg.get("num_preds", 1)),
         frameskip=cfg.get("frameskip", 1),
     )
     loader = DataLoader(
@@ -344,13 +457,31 @@ def _run_lewm(cfg, logger) -> int:
         drop_last=True,
     )
 
-    encoder = create_encoder(cfg.get("encoder", "vit_small"), img_size=cfg.get("img_size", 64))
+    encoder = create_encoder(
+        cfg.get("encoder", "vit_small"),
+        img_size=cfg.get("img_size", 64),
+        patch_size=cfg.get("patch_size", 16),
+    )
     model = build_lewm(
         encoder,
         action_dim=cfg.action_dim,
         history_size=cfg.get("history_size", 3),
         pred_depth=cfg.get("pred_depth", 6),
         emb_dim=cfg.get("emb_dim", 384),
+        **{
+            k: cfg[k]
+            for k in (
+                "action_emb_dim",
+                "pred_heads",
+                "pred_dim_head",
+                "pred_mlp_dim",
+                "pred_hidden_dim",
+                "projector_hidden",
+                "use_projector",
+                "use_pred_proj",
+            )
+            if k in cfg
+        },
     )
     print(model_summary(model, depth=1))
 
@@ -363,6 +494,7 @@ def _run_lewm(cfg, logger) -> int:
         history_size=cfg.get("history_size", 3),
         output_dir=cfg.get("output_dir", "runs/lewm"),
         device=cfg.get("device", "auto"),
+        **_training_options(cfg),
     )
     return 0
 
@@ -370,6 +502,7 @@ def _run_lewm(cfg, logger) -> int:
 # ---------------------------------------------------------------------------
 # v0.3.0 -- production subcommands
 # ---------------------------------------------------------------------------
+
 
 def _cmd_hub(args: argparse.Namespace) -> int:
     """List pretrained models in the hub or show info for one."""
@@ -403,6 +536,7 @@ def _cmd_hub(args: argparse.Namespace) -> int:
 def _cmd_serve(args: argparse.Namespace) -> int:
     """Launch the FastAPI inference server."""
     from .serve import serve
+
     serve(
         model_id=args.model,
         host=args.host,
@@ -414,16 +548,21 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 
 def _cmd_export(args: argparse.Namespace) -> int:
-    """Export a model to ONNX, TorchScript, SafeTensors, or CoreML."""
+    """Export a model to PT2, ONNX, TorchScript, SafeTensors, or CoreML."""
     import torch
-    from .export import to_coreml, to_onnx, to_safetensors, to_torchscript
+
+    from .export import to_coreml, to_onnx, to_pt2, to_safetensors, to_torchscript
     from .hub import from_pretrained
 
     model = from_pretrained(args.model)
+    if args.format != "safetensors":
+        model = getattr(model, "encoder", model)
     shape = tuple(int(x) for x in args.input_shape.split(","))
     example = torch.randn(*shape)
 
-    if args.format == "onnx":
+    if args.format == "pt2":
+        to_pt2(model, args.output, example)
+    elif args.format == "onnx":
         to_onnx(model, args.output, example_input=example, opset_version=args.opset)
     elif args.format == "torchscript":
         to_torchscript(model, args.output, method=args.method, example_input=example)
@@ -437,6 +576,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
 def _cmd_quantize(args: argparse.Namespace) -> int:
     """Quantize a model to INT8 (dynamic by default)."""
     import torch
+
     from .hub import from_pretrained
     from .quantize import compare_sizes, dynamic_quantize
 
@@ -447,6 +587,7 @@ def _cmd_quantize(args: argparse.Namespace) -> int:
     torch.save(qmodel.state_dict(), out_path)
     stats = compare_sizes(model, qmodel)
     from .utils.formatting import _hrule
+
     print(_hrule(60, "-"))
     print("  Quantization complete")
     print(_hrule(60, "-"))
@@ -460,6 +601,7 @@ def _cmd_quantize(args: argparse.Namespace) -> int:
 def _cmd_profile(args: argparse.Namespace) -> int:
     """Run a full profile on a model: params, FLOPs, latency, top layers."""
     import torch
+
     from .hub import from_pretrained
     from .profiler import profile
 
@@ -492,18 +634,17 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
 # Argument parser
 # ---------------------------------------------------------------------------
 
+
 def _make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pyjepa",
-        description=(
-            "pyjepa -- a unified library for JEPA, V-JEPA, LeWM world models, "
-            "and physical intelligence research."
-        ),
+        description=("Train, inspect and export joint embedding models."),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=textwrap.dedent("""\
             inspection:
               pyjepa info                            Show hardware and device details
               pyjepa list                            List encoders, predictors, models
+              pyjepa debug temporal --json           Check a synthetic batch
               pyjepa summary vit_small               Print encoder architecture summary
               pyjepa hub                             List all pretrained / preset models
               pyjepa hub ijepa-vit-tiny              Show info for one hub model
@@ -520,7 +661,7 @@ def _make_parser() -> argparse.ArgumentParser:
 
             deployment:
               pyjepa export -m ijepa-vit-tiny -f onnx -o model.onnx
-              pyjepa export -m ijepa-vit-tiny -f torchscript -o model.pt
+              pyjepa export -m ijepa-vit-tiny -f pt2 -o model.pt2
               pyjepa serve  -m ijepa-vit-tiny --port 8000    REST API
 
             environment variables:
@@ -529,11 +670,12 @@ def _make_parser() -> argparse.ArgumentParser:
               PYJEPA_SEED      Global random seed (default: 0)
               PYJEPA_HOME      Cache directory (default: ~/.cache/pyjepa)
 
-            documentation: https://github.com/aneesaslam/py-jepa
+            documentation: https://github.com/aslam-anees/py-jepa
         """),
     )
     parser.add_argument(
-        "--version", action="version",
+        "--version",
+        action="version",
         version=f"pyjepa {__version__}",
         help="Print version and exit.",
     )
@@ -554,7 +696,10 @@ def _make_parser() -> argparse.ArgumentParser:
         ),
     )
     p_info.add_argument(
-        "--device", "-d", type=str, default=None,
+        "--device",
+        "-d",
+        type=str,
+        default=None,
         help='Device to inspect. Default: auto-detect. Examples: "cuda", "mps", "cpu".',
     )
     p_info.set_defaults(func=_cmd_info)
@@ -578,7 +723,9 @@ def _make_parser() -> argparse.ArgumentParser:
     p_summary.add_argument("encoder", type=str, help="Encoder name, e.g. vit_small, vit_base, vit_huge.")
     p_summary.add_argument("--img-size", type=int, default=224, help="Input image size (default: 224).")
     p_summary.add_argument("--patch-size", type=int, default=16, help="Patch size (default: 16).")
-    p_summary.add_argument("--num-frames", type=int, default=1, help="Number of frames for video (default: 1).")
+    p_summary.add_argument(
+        "--num-frames", type=int, default=1, help="Number of frames for video (default: 1)."
+    )
     p_summary.add_argument("--tubelet-size", type=int, default=2, help="Tubelet size for video (default: 2).")
     p_summary.add_argument("--depth", type=int, default=2, help="Depth of submodule display (default: 2).")
     p_summary.set_defaults(func=_cmd_summary)
@@ -594,28 +741,40 @@ def _make_parser() -> argparse.ArgumentParser:
         ),
     )
     p_bench.add_argument("--device", "-d", type=str, default=None, help="Device to benchmark on.")
-    p_bench.add_argument("--encoder", "-e", type=str, default="vit_small", help="Encoder to benchmark (default: vit_small).")
+    p_bench.add_argument(
+        "--encoder", "-e", type=str, default="vit_small", help="Encoder to benchmark (default: vit_small)."
+    )
     p_bench.add_argument("--img-size", type=int, default=224, help="Input image size (default: 224).")
     p_bench.add_argument("--batch-size", "-b", type=int, default=8, help="Batch size (default: 8).")
     p_bench.set_defaults(func=_cmd_benchmark)
+
+    debug = sub.add_parser("debug", help="Check synthetic inference, finiteness and embedding diversity.")
+    debug.add_argument("kind", nargs="?", default="ijepa", choices=["ijepa", "vjepa", "lejepa", "temporal"])
+    debug.add_argument("--checkpoint", type=Path, help="Experiment.save file, overrides kind")
+    debug.add_argument("--device", default="cpu")
+    debug.add_argument("--json", action="store_true")
+    debug.set_defaults(func=_cmd_debug)
 
     # -- train --
     p_train = sub.add_parser(
         "train",
         help="Train a JEPA or world model from a YAML config file.",
         description=(
-            "Launch a training run for I-JEPA, V-JEPA, or LeWM from a YAML configuration. "
+            "Launch a training run from a YAML configuration. "
             "The config file specifies model architecture, dataset paths, training "
             "hyperparameters, and hardware settings. See configs/ for annotated examples."
         ),
     )
     p_train.add_argument(
         "kind",
-        choices=["ijepa", "vjepa", "lewm"],
-        help="Model type: ijepa (images), vjepa (video), lewm (world model).",
+        choices=["ijepa", "vjepa", "lewm", "lejepa", "temporal"],
+        help="Model family to train.",
     )
     p_train.add_argument(
-        "--config", "-c", required=True, type=Path,
+        "--config",
+        "-c",
+        required=True,
+        type=Path,
         help="Path to YAML config file.",
     )
     p_train.set_defaults(func=_cmd_train)
@@ -633,8 +792,7 @@ def _make_parser() -> argparse.ArgumentParser:
     p_serve = sub.add_parser(
         "serve",
         help="Launch a FastAPI inference server.",
-        description="Self-hosted REST API for embedding / inference. "
-                    "Requires fastapi, uvicorn, pydantic.",
+        description="Self-hosted REST API for embedding / inference. Requires fastapi, uvicorn, pydantic.",
     )
     p_serve.add_argument("--model", "-m", required=True, help="Hub model id (e.g. ijepa-vit-tiny).")
     p_serve.add_argument("--host", default="0.0.0.0", help="Bind address (default: 0.0.0.0).")
@@ -646,18 +804,23 @@ def _make_parser() -> argparse.ArgumentParser:
     # -- export --
     p_export = sub.add_parser(
         "export",
-        help="Export a model to ONNX, TorchScript, SafeTensors, or CoreML.",
+        help="Export a model to PT2, ONNX, TorchScript, SafeTensors, or CoreML.",
         description="Convert a pyjepa model to a production-ready inference format.",
     )
     p_export.add_argument("--model", "-m", required=True, help="Hub model id or local dir.")
-    p_export.add_argument("--format", "-f", required=True,
-                          choices=["onnx", "torchscript", "safetensors", "coreml"])
+    p_export.add_argument(
+        "--format", "-f", required=True, choices=["pt2", "onnx", "torchscript", "safetensors", "coreml"]
+    )
     p_export.add_argument("--output", "-o", required=True, help="Output file path.")
-    p_export.add_argument("--input-shape", default="1,3,224,224",
-                          help='Example input shape, comma-separated (default: "1,3,224,224").')
+    p_export.add_argument(
+        "--input-shape",
+        default="1,3,224,224",
+        help='Example input shape, comma-separated (default: "1,3,224,224").',
+    )
     p_export.add_argument("--opset", type=int, default=17, help="ONNX opset version (default: 17).")
-    p_export.add_argument("--method", choices=["trace", "script"], default="trace",
-                          help="TorchScript export method.")
+    p_export.add_argument(
+        "--method", choices=["trace", "script"], default="trace", help="TorchScript export method."
+    )
     p_export.set_defaults(func=_cmd_export)
 
     # -- quantize --
@@ -677,13 +840,15 @@ def _make_parser() -> argparse.ArgumentParser:
         description="Run a comprehensive profiling pass for performance analysis.",
     )
     p_prof.add_argument("--model", "-m", required=True, help="Hub model id or local dir.")
-    p_prof.add_argument("--input-shape", default="1,3,224,224",
-                        help='Example input shape (default: "1,3,224,224").')
+    p_prof.add_argument(
+        "--input-shape", default="1,3,224,224", help='Example input shape (default: "1,3,224,224").'
+    )
     p_prof.add_argument("--device", "-d", default=None, help="Device override.")
     p_prof.add_argument("--warmup", type=int, default=5, help="Warmup iterations (default: 5).")
     p_prof.add_argument("--iters", type=int, default=20, help="Measurement iterations (default: 20).")
-    p_prof.add_argument("--full", action="store_true",
-                        help="Profile the whole JEPA model rather than just the encoder.")
+    p_prof.add_argument(
+        "--full", action="store_true", help="Profile the whole JEPA model rather than just the encoder."
+    )
     p_prof.set_defaults(func=_cmd_profile)
 
     # -- evaluate --
@@ -704,7 +869,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
 
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (FileNotFoundError, ValueError, FloatingPointError, ImportError, KeyError) as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":

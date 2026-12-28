@@ -61,3 +61,6 @@ planning:
   action_min: -1.0
   action_max: 1.0
   temperature: 0.1            # MPPI temperature
+
+data:
+  path: ./trajectories.h5

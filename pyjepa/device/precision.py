@@ -27,13 +27,13 @@ def autocast(device: Optional[torch.device] = None, dtype: str = "auto", enabled
     device_type = "cuda" if device.type == "cuda" else device.type
     if device_type == "mps":
         # PyTorch supports autocast on MPS as of 2.4; older versions fall back to CPU
-        try:
-            with torch.autocast(device_type="mps", dtype=amp_dtype):
-                yield
-            return
-        except (RuntimeError, ValueError):
+        with contextlib.ExitStack() as stack:
+            try:
+                stack.enter_context(torch.autocast(device_type="mps", dtype=amp_dtype))
+            except (RuntimeError, ValueError):
+                pass
             yield
-            return
+        return
 
     with torch.autocast(device_type=device_type, dtype=amp_dtype):
         yield

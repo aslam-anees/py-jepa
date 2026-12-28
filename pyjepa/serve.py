@@ -13,15 +13,12 @@ Endpoints:
     POST /embed/batch -> {"inputs": [[...], ...]}, returns batch of embeddings
 """
 
-from __future__ import annotations
-
-import base64
-import io
 import time
-from typing import Any, List, Optional
+from typing import List, Optional, Union
 
 import torch
 
+from ._version import __version__
 from .device.backend import device_info, get_device
 from .utils.logging import get_logger
 
@@ -30,14 +27,14 @@ logger = get_logger()
 
 def _require_fastapi():
     try:
+        import uvicorn
         from fastapi import FastAPI, HTTPException
         from pydantic import BaseModel
-        import uvicorn
+
         return FastAPI, HTTPException, BaseModel, uvicorn
     except ImportError as e:
         raise ImportError(
-            "FastAPI / uvicorn / pydantic not installed. Run:\n"
-            "    pip install fastapi uvicorn pydantic"
+            "FastAPI / uvicorn / pydantic not installed. Run:\n    pip install fastapi uvicorn pydantic"
         ) from e
 
 
@@ -62,14 +59,17 @@ def build_app(model_id: str, device: Optional[str] = None, pool: str = "mean"):
     app = FastAPI(
         title=f"pyjepa serve — {model_id}",
         description="Self-hosted JEPA inference server",
-        version="0.1.0",
+        version=__version__,
     )
 
+    Image = List[List[List[float]]]
+    Clip = List[Image]
+
     class EmbedRequest(BaseModel):
-        input: List[List[List[float]]] | List[List[List[List[float]]]]   # CHW or BCHW
+        input: Union[Image, Clip]
 
     class BatchEmbedRequest(BaseModel):
-        inputs: List[List[List[List[float]]]]   # list of CHW images
+        inputs: Union[List[Image], List[Clip]]
 
     @app.get("/health")
     def health():

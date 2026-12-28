@@ -1,0 +1,13 @@
+# torch.save(series, "series.pt") with float32 shape (samples, time, 3)
+model:
+  type: temporal
+  channels: 3
+  horizon: 4
+  hidden_dim: 64
+data:
+  path: series.pt
+training:
+  epochs: 10
+  device: auto
+  batch_size: 32
+  output_dir: runs/temporal

@@ -1,29 +1,77 @@
-# py-jepa
+# pyjepa
 
-A unified Python library for Joint Embedding Predictive Architecture (JEPA) models, LeWorldModel (LeWM) world models, and physical intelligence research.
+Train joint embedding models on images, video, time series and action-conditioned trajectories. Start with tensors and use the same PyTorch modules in a custom training loop.
 
-`pyjepa` provides one consistent API covering pre-training (I-JEPA, V-JEPA), end-to-end world-model training (LeWM), finetuning (linear probe, attentive pooler), model-predictive planning (CEM, MPPI), and inference — running identically on Apple Silicon (Metal/MPS), NVIDIA CUDA, and plain CPU.
-
----
+```bash
+python -m pip install -U pyjepa
+pyjepa debug ijepa
+```
 
 ## Train from a tensor
 
-Available in the source checkout (`python -m pip install -e .`). Start with a
-normalized float32 image batch. This synthetic example needs no dataset.
+This small CPU example exercises training, inference and export. Replace the random input with normalized images for real training.
 
 ```python
 import torch
 from pyjepa import Experiment
 
-images = torch.randn(4, 3, 32, 32)
-run = Experiment(img_size=32, patch_size=8)
-print(run.summary())
-state = run.fit(images, batch_size=2, device="cpu")
+images = torch.randn(8, 3, 32, 32)
+run = Experiment("ijepa", encoder="vit_micro", img_size=32, patch_size=8)
+state = run.fit(images, batch_size=4, device="cpu", output_dir="runs/images")
+print(state.extra["history"])
 features = run.predict(images, normalize=True)
+print(run.debug(images))
+run.save("images.pt")
+restored = Experiment.load("images.pt")
+torch.testing.assert_close(features, restored.predict(images, normalize=True))
 ```
 
-[Video, export, shape guidance and troubleshooting](docs/experiment.md) ·
-[Runnable CPU example](examples/experiment.py)
+| Model | Input to training | Use |
+| --- | --- | --- |
+| `ijepa` | N × C × H × W | Masked image features |
+| `vjepa` | N × C × T × H × W | Masked video features |
+| `lejepa` | N × views × C × H × W | Multi-view alignment with SIGReg |
+| `temporal` | N × time × channels | Future latent prediction |
+| `lewm` | Loader of pixel sequences and actions | Planning with `build_lewm` and `train_lewm` |
+
+### Multi-view images
+
+Use two or more transformations that preserve the meaning of each example. The second dimension groups views of the same image. Use single images for inference.
+
+```python
+views = torch.stack([images, images.flip(-1)], dim=1)
+run = Experiment("lejepa", encoder="vit_micro", img_size=32, patch_size=8,
+                 encoder_kwargs={"depth": 3}, projection_dim=64)
+run.fit(views, output_dir="runs/views")
+features = run.predict(images)
+```
+
+This compact [LeJEPA](https://arxiv.org/abs/2511.08544) variant aligns projections to their view centroid and regularizes each view across the batch. For other backbones use `LeJEPA(encoder, projector=...)` with a PyTorch module returning vectors or token sequences.
+
+### Multivariate time series
+
+```python
+series = torch.randn(32, 48, 3)
+run = Experiment("temporal", channels=3, horizon=4, hidden_dim=64)
+run.fit(series, batch_size=8, device="cpu", output_dir="runs/temporal")
+features = run.predict(series[:, :-4])
+with torch.no_grad():
+    future = run.model.forecast(series[:, :-4])  # (32, 4, 64)
+```
+
+TemporalJEPA is a compact recurrent design inspired by [forward prediction in time-series JEPA](https://arxiv.org/abs/2606.07031). A causal GRU encodes the prefix. Each training target comes from one held-out observation. Forecasts are embeddings. Fit a supervised readout to obtain values in the original units. Split by time before making windows to avoid leakage. Both SIGReg models need at least two samples per training batch.
+
+### Customize and debug
+
+- Use `run.model` directly, set `encoder_kwargs` and `predictor_kwargs`, or pass a mask collator to `fit(collate_fn=...)`. Save serializable options and register custom factories before loading.
+- Pass `validation_data`, `on_step(trainer, metrics)` or `on_epoch_end(trainer)` to `fit`. Set `debug=True` for autograd anomaly detection. Set `progress=False` to hide the live bar.
+- Use a separate output directory per experiment. `resume=True` continues from the last completed epoch up to the requested total. New checkpoints include optimizer and schedule state. Older snapshots lack some state. Use `save_every_epochs=0` to disable automatic checkpoints.
+- `pyjepa debug --checkpoint images.pt --json` checks synthetic inference. Use `run.debug(real_batch)` to check actual feature diversity. Effective rank depends on batch size and is a diagnostic, not an accuracy score.
+- Hub presets initialize **random weights**. Use your own trained exports for downstream tasks.
+
+[More examples and troubleshooting](https://github.com/aslam-anees/py-jepa/blob/src/docs/experiment.md) · [Training configs](https://github.com/aslam-anees/py-jepa/tree/src/configs)
+
+---
 
 ## Table of Contents
 
@@ -46,7 +94,7 @@ features = run.predict(images, normalize=True)
 
 ## Overview
 
-`pyjepa` unifies three families of models under one clean API:
+`pyjepa` supports these three vision architectures alongside LeJEPA and TemporalJEPA.
 
 | Model | Paper | Key idea |
 |-------|-------|----------|
@@ -60,6 +108,8 @@ All three share the same `VisionTransformer` encoder backbone, the same optimize
 
 ## Installation
 
+Install on Python 3.9 or newer with a compatible PyTorch wheel. Python 3.11–3.13 are recommended. Set the data paths in the example configs before using the training CLI.
+
 ### From PyPI
 
 ```bash
@@ -69,18 +119,18 @@ pip install pyjepa
 Install with optional extras for your use case:
 
 ```bash
-pip install pyjepa[vision]    # torchvision + Pillow for image datasets
-pip install pyjepa[video]     # av + decord for video loading
-pip install pyjepa[data]      # h5py + datasets for trajectory data
-pip install pyjepa[train]     # wandb + tensorboard experiment tracking
-pip install pyjepa[planning]  # scipy for advanced planning utilities
-pip install pyjepa[all]       # everything above
+pip install "pyjepa[vision]"    # torchvision + Pillow for image datasets
+pip install "pyjepa[video]"     # av + decord for video loading
+pip install "pyjepa[data]"      # h5py + datasets for trajectory data
+pip install "pyjepa[train]"     # wandb + tensorboard experiment tracking
+pip install "pyjepa[planning]"  # scipy for advanced planning utilities
+pip install "pyjepa[all]"       # everything above
 ```
 
 ### From Source
 
 ```bash
-git clone https://github.com/your-org/py-jepa.git
+git clone https://github.com/aslam-anees/py-jepa.git
 cd py-jepa
 pip install -e ".[dev]"       # editable install + dev tools (pytest, ruff, black)
 ```
@@ -91,7 +141,7 @@ No extra configuration needed. `pyjepa` auto-detects the MPS (Metal Performance 
 
 ```bash
 pip install torch torchvision  # MPS included in standard macOS PyTorch wheel
-pip install pyjepa[vision]
+pip install "pyjepa[vision]"
 ```
 
 ### Windows (CUDA)
@@ -101,7 +151,7 @@ Install the CUDA-enabled PyTorch wheel for your toolkit version first:
 ```bash
 # Example for CUDA 12.1 — see pytorch.org for the correct command for your setup
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
-pip install pyjepa[all]
+pip install "pyjepa[all]"
 ```
 
 ---
@@ -119,7 +169,7 @@ import pyjepa
 model = pyjepa.create_jepa("ijepa", encoder="vit_small", img_size=224)
 
 # Mask collator: 1 context mask + 4 prediction targets per image
-collator = pyjepa.MultiBlockMaskCollator(crop_size=224, patch_size=16)
+collator = pyjepa.MultiBlockMaskCollator([{"num_blocks": 4}], crop_size=224, patch_size=16)
 
 loader = DataLoader(your_dataset, batch_size=256, collate_fn=collator)
 
@@ -137,6 +187,7 @@ model = pyjepa.create_jepa(
     num_frames=16, tubelet_size=2
 )
 collator = pyjepa.MultiBlock3DMaskCollator(
+    [{"num_blocks": 4}],
     crop_size=224, patch_size=16, num_frames=16, tubelet_size=2
 )
 loader = DataLoader(your_video_dataset, batch_size=32, collate_fn=collator)
@@ -154,10 +205,10 @@ encoder = vit_small(img_size=84, patch_size=12)
 model = build_lewm(encoder, action_dim=4, emb_dim=384, history_size=3)
 
 # Trajectory dataset: episodes of (observations, actions)
-dataset = TrajectoryDataset(episodes, obs_key="pixels", act_key="action",
+dataset = TrajectoryDataset(episodes, keys=["pixels", "action"],
                             window=8)  # history_size + num_preds
 loader = DataLoader(dataset, batch_size=128)
-train_lewm(model, loader, epochs=100, lr=3e-4, sigreg_weight=0.1,
+train_lewm(model, loader, epochs=100, lr=3e-4, sigreg_weight=0.1, num_preds=5,
            output_dir="./output/lewm")
 ```
 
@@ -281,20 +332,16 @@ trainer = IJEPATrainer(
     model, train_cfg, ijepa_cfg,
     iterations_per_epoch=len(loader),
 )
-trainer.fit(loader)
-```
 
-Hook into the training loop with callbacks:
-
-```python
 @trainer.on_step
-def log_step(metrics):
-    print(f"step {metrics['step']}: loss={metrics['loss']:.4f}")
+def log_step(trainer, metrics):
+    print(trainer.state.step, float(metrics["loss"]))
 
 @trainer.on_epoch_end
-def checkpoint_epoch(epoch, metrics):
-    if metrics["val_loss"] < best_val:
-        trainer.save_checkpoint("best.pth")
+def log_epoch(trainer):
+    print(trainer.metrics.summary())
+
+trainer.fit(loader)
 ```
 
 ### LeWMTrainer
@@ -317,7 +364,7 @@ trainer.fit(loader)
 Each training batch must contain a `window = history_size + num_preds` observation window. Configure your `TrajectoryDataset` accordingly:
 
 ```python
-dataset = TrajectoryDataset(episodes, obs_key="pixels", act_key="action",
+dataset = TrajectoryDataset(episodes, keys=["pixels", "action"],
                             window=history_size + num_preds)
 ```
 
@@ -328,7 +375,7 @@ For simple use cases that do not need custom callbacks:
 ```python
 pyjepa.train_ijepa(model, loader, epochs=300, lr=1e-3, output_dir="./out")
 pyjepa.train_vjepa(model, loader, epochs=200, lr=6e-4, output_dir="./out")
-pyjepa.train_lewm(model, loader, epochs=100, lr=3e-4, sigreg_weight=0.1,
+pyjepa.train_lewm(model, loader, epochs=100, lr=3e-4, sigreg_weight=0.1, num_preds=5,
                   history_size=3, num_preds=5, output_dir="./out")
 ```
 
@@ -338,6 +385,11 @@ pyjepa.train_lewm(model, loader, epochs=100, lr=3e-4, sigreg_weight=0.1,
 pyjepa train ijepa --config configs/ijepa_base.yaml
 pyjepa train vjepa --config configs/vjepa_base.yaml
 pyjepa train lewm  --config configs/lewm_base.yaml
+pyjepa train lejepa -c configs/lejepa.yaml
+pyjepa train temporal -c configs/temporal.yaml
+pyjepa debug temporal --json
+pyjepa summary vit_micro
+pyjepa export -m ijepa-vit-tiny -f pt2 -o encoder.pt2
 ```
 
 Load and extend configs programmatically:
@@ -483,7 +535,7 @@ feats = enc.embed_video(video)     # (B, D)
 
 # Functional helpers (no state)
 feats = embed_image(ijepa_model.encoder, images)
-feats = embed_video(ijepa_model.encoder, video_clips)
+feats = embed_video(vjepa_model.encoder, video_clips)
 ```
 
 ### Latent Rollout
@@ -652,6 +704,11 @@ pyjepa list
 pyjepa train ijepa --config configs/ijepa_base.yaml
 pyjepa train vjepa --config configs/vjepa_base.yaml
 pyjepa train lewm  --config configs/lewm_base.yaml
+pyjepa train lejepa -c configs/lejepa.yaml
+pyjepa train temporal -c configs/temporal.yaml
+pyjepa debug temporal --json
+pyjepa summary vit_micro
+pyjepa export -m ijepa-vit-tiny -f pt2 -o encoder.pt2
 ```
 
 ---
@@ -756,4 +813,4 @@ If you use `pyjepa` in your research, please cite the relevant works:
 
 ## License
 
-Apache 2.0. See [LICENSE](LICENSE) for details.
+See the [license file](https://github.com/aslam-anees/py-jepa/blob/src/LICENSE) distributed with the package.

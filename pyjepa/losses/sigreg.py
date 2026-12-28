@@ -35,6 +35,8 @@ class SIGReg(nn.Module):
 
     def __init__(self, knots: int = 17, num_proj: int = 1024) -> None:
         super().__init__()
+        if knots < 2 or num_proj < 1:
+            raise ValueError("SIGReg needs knots >= 2 and num_proj >= 1")
         self.num_proj = num_proj
         t = torch.linspace(0, 3, knots, dtype=torch.float32)
         dt = 3 / (knots - 1)

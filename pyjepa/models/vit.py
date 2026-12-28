@@ -226,53 +226,45 @@ class VisionTransformer(nn.Module):
         return self.norm(x)
 
 
-def _make_vit(embed_dim: int, depth: int, num_heads: int, patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return VisionTransformer(
-        patch_size=patch_size,
-        embed_dim=embed_dim,
-        depth=depth,
-        num_heads=num_heads,
-        mlp_ratio=4.0,
-        qkv_bias=True,
-        norm_layer=partial(nn.LayerNorm, eps=1e-6),
-        **kwargs,
-    )
+def _make_vit(width, layers, heads, patch_size, **kwargs) -> VisionTransformer:
+    options = dict(embed_dim=width, depth=layers, num_heads=heads, patch_size=patch_size,
+                   mlp_ratio=4.0, qkv_bias=True, norm_layer=partial(nn.LayerNorm, eps=1e-6))
+    options.update(kwargs)
+    return VisionTransformer(**options)
+
+
+def vit_micro(patch_size: int = 16, **kwargs) -> VisionTransformer:
+    """Four blocks for fast CPU experiments and low-resolution inputs."""
+    return _make_vit(96, 4, 3, patch_size, **kwargs)
 
 
 def vit_tiny(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return _make_vit(embed_dim=192, depth=12, num_heads=3, patch_size=patch_size, **kwargs)
+    return _make_vit(192, 12, 3, patch_size, **kwargs)
 
 
 def vit_small(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return _make_vit(embed_dim=384, depth=12, num_heads=6, patch_size=patch_size, **kwargs)
+    return _make_vit(384, 12, 6, patch_size, **kwargs)
 
 
 def vit_base(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return _make_vit(embed_dim=768, depth=12, num_heads=12, patch_size=patch_size, **kwargs)
+    return _make_vit(768, 12, 12, patch_size, **kwargs)
 
 
 def vit_large(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return _make_vit(embed_dim=1024, depth=24, num_heads=16, patch_size=patch_size, **kwargs)
+    return _make_vit(1024, 24, 16, patch_size, **kwargs)
 
 
 def vit_huge(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return _make_vit(embed_dim=1280, depth=32, num_heads=16, patch_size=patch_size, **kwargs)
+    return _make_vit(1280, 32, 16, patch_size, **kwargs)
 
 
 def vit_giant(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return VisionTransformer(
-        patch_size=patch_size,
-        embed_dim=1408,
-        depth=40,
-        num_heads=16,
-        mlp_ratio=48 / 11,
-        qkv_bias=True,
-        norm_layer=partial(nn.LayerNorm, eps=1e-6),
-        **kwargs,
-    )
+    kwargs.setdefault("mlp_ratio", 48 / 11)
+    return _make_vit(1408, 40, 16, patch_size, **kwargs)
 
 
 VIT_EMBED_DIMS: dict[str, int] = {
+    "vit_micro": 96,
     "vit_tiny": 192,
     "vit_small": 384,
     "vit_base": 768,
