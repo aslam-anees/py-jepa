@@ -109,13 +109,19 @@ from .training import (
     train_lewm,
     train_vjepa,
 )
-from .utils import Config, load_config, save_config
+from .utils import Config, load_config, model_summary, save_config
+
+# v0.3.0 — production grade additions
+from .pipelines import pipeline, available_pipelines, Pipeline
+from .hub import from_pretrained, save_pretrained, list_pretrained, hub_info, register_model
+from .evaluator import Evaluator, EvalResult
+from .profiler import profile, ProfileReport
+from . import quantize, export, distributed, loggers, serve as _serve_module
 
 # Avoid re-import for tab completion; import these lazily
 from . import data, inference, losses, masks, models, nn, planning, training, utils  # noqa: F401
 
 from .experiment import Experiment
-
 __all__ = [
     "Experiment",
     "ARPredictor",
@@ -163,6 +169,23 @@ __all__ = [
     "WarmupCosineSchedule",
     "WorldModelPolicy",
     "__version__",
+    # v0.3.0 production-grade
+    "EvalResult",
+    "Evaluator",
+    "Pipeline",
+    "ProfileReport",
+    "available_pipelines",
+    "distributed",
+    "export",
+    "from_pretrained",
+    "hub_info",
+    "list_pretrained",
+    "loggers",
+    "pipeline",
+    "profile",
+    "quantize",
+    "register_model",
+    "save_pretrained",
     "autocast",
     "available_encoders",
     "available_jepas",
@@ -180,6 +203,7 @@ __all__ = [
     "get_device",
     "get_grad_scaler",
     "load_config",
+    "model_summary",
     "prediction_loss",
     "register_encoder",
     "register_jepa",

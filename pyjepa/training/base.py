@@ -103,8 +103,27 @@ class BaseTrainer:
     # --- Shared loop --------------------------------------------------------
 
     def fit(self, train_loader, val_loader=None) -> TrainState:
+        """Run the full training loop.
+
+        Args:
+            train_loader: training DataLoader.
+            val_loader: optional validation DataLoader (runs after each epoch).
+
+        Returns:
+            Final :class:`TrainState` with step/epoch/loss counters.
+        """
         if self.config.resume:
             self._maybe_resume()
+
+        total_params = sum(p.numel() for p in self.model.parameters())
+        model_name = _unwrap(self.model).__class__.__name__
+        logger.info(
+            f"starting training: model={model_name} "
+            f"params={total_params:,} device={self.device} "
+            f"epochs={self.config.epochs} amp={self.config.amp_dtype}"
+        )
+
+        self._fit_start_time = time.time()
 
         start_epoch = self.state.epoch
         for epoch in range(start_epoch, self.config.epochs):
@@ -116,6 +135,26 @@ class BaseTrainer:
                 fn(self)
             if (epoch + 1) % self.config.save_every_epochs == 0:
                 self.save_checkpoint()
+
+        # Print end-of-training summary
+        elapsed = time.time() - self._fit_start_time
+        final_metrics = {k: m.avg for k, m in self.metrics.meters.items()}
+        try:
+            from ..utils.formatting import format_train_summary
+            summary = format_train_summary(
+                model_name=model_name,
+                total_params=total_params,
+                device=str(self.device),
+                epochs=self.config.epochs,
+                total_steps=self.state.step,
+                elapsed=elapsed,
+                final_metrics=final_metrics,
+                output_dir=self.config.output_dir,
+            )
+            print(summary)
+        except Exception:
+            logger.info(f"training complete: {self.state.step} steps in {elapsed:.1f}s")
+
         return self.state
 
     def _train_epoch(self, loader) -> None:
@@ -130,9 +169,14 @@ class BaseTrainer:
             self.metrics.step(**metrics_f)
             for fn in self._on_step:
                 fn(self, metrics)
+
+        # Epoch summary line
+        elapsed = time.time() - t0
+        loss_avg = self.metrics.meters.get("loss")
+        loss_str = f"{loss_avg.avg:.4f}" if loss_avg and loss_avg.count > 0 else "n/a"
         logger.info(
-            f"epoch {self.state.epoch} done in {time.time() - t0:.1f}s "
-            f"avg_loss={self.metrics.meters.get('loss').avg if 'loss' in self.metrics.meters else float('nan'):.4f}"
+            f"epoch {self.state.epoch + 1}/{self.config.epochs} | "
+            f"{elapsed:.1f}s | loss={loss_str}"
         )
 
     def _validate(self, loader) -> None:

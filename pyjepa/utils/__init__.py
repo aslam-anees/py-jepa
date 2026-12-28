@@ -16,6 +16,13 @@ from .distributed import (
     init_distributed,
     is_main_process,
 )
+from .formatting import (
+    ProgressLine,
+    format_device_info,
+    format_eval_table,
+    format_train_summary,
+    model_summary,
+)
 from .logging import AverageMeter, CSVLogger, MetricTracker, get_logger
 from .tensors import apply_masks, repeat_interleave_batch, trunc_normal_
 
@@ -41,4 +48,9 @@ __all__ = [
     "save_checkpoint",
     "save_config",
     "trunc_normal_",
+    "model_summary",
+    "ProgressLine",
+    "format_device_info",
+    "format_train_summary",
+    "format_eval_table",
 ]
