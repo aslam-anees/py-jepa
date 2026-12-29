@@ -110,7 +110,16 @@ def _configured(factory):
             elif options["projector_norm"] is nn.BatchNorm1d:
                 options["projector_norm"] = "batch_both"
         model = factory(name, **options)
-        model._pyjepa_config = {"name": name, **options}
+        defaults = {}
+        constructors = {"lewm": build_lewm, "temporal": TemporalJEPA, "lejepa": LeJEPA}
+        for fn in (factory, constructors.get(name, _JEPAS.get(name))):
+            if fn is None:
+                continue
+            for key, param in signature(fn).parameters.items():
+                if key != "name" and param.default is not Parameter.empty:
+                    defaults[key] = param.default
+        defaults.update(getattr(model, "_pyjepa_config", {}))
+        model._pyjepa_config = {**defaults, "name": name, **options}
         model._pyjepa_family = name
         return model
 

@@ -203,3 +203,11 @@ def test_ascii_logs(tmp_path):
         env={**os.environ, "PYTHONIOENCODING": "ascii"},
     )
     assert b"UnicodeEncodeError" not in result.stderr
+
+
+def test_defaults(tmp_path):
+    import json
+
+    pj.save_pretrained(pj.create_jepa("lewm", action_dim=2, **small), tmp_path)
+    config = json.loads((tmp_path / "config.json").read_text())["build"]
+    assert config["history_size"] == 3 and config["emb_dim"] == 96
