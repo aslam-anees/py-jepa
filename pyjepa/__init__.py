@@ -156,7 +156,7 @@ from .training.regularized import ObjectiveTrainer
 from .training.unified import Trainer
 from .utils import Config, load_config, model_summary, save_config
 
-__all__ = [
+_exports = [
     "CollapseMonitor",
     "explain",
     "register_mask",
@@ -283,3 +283,57 @@ __all__ = [
     "vit_micro",
     "vit_tiny",
 ]
+
+# Keep old explicit imports available while making wildcard imports predictable.
+__all__ = [
+    "JEPA",
+    "Experiment",
+    "Trainer",
+    "TrainConfig",
+    "Callback",
+    "Checkpoint",
+    "EarlyStopping",
+    "CollapseMonitor",
+    "RunLogger",
+    "create_jepa",
+    "register_jepa",
+    "build_lewm",
+    "pipeline",
+    "from_preset",
+    "from_pretrained",
+    "save_pretrained",
+    "embedding_stats",
+    "PlanConfig",
+    "WorldModelPolicy",
+    "explain",
+]
+
+from types import ModuleType as _ModuleType
+
+_legacy = {
+    key: globals()[key]
+    for key in _exports
+    if key not in __all__ and not key.startswith("_") and not isinstance(globals()[key], _ModuleType)
+}
+for _key in _legacy:
+    del globals()[_key]
+
+
+def __getattr__(name):
+    import warnings
+
+    if name not in _legacy:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = _legacy[name]
+    target = getattr(value, "__module__", None)
+    if target:
+        warnings.warn(
+            f"Use from {target} import {name}. The pyjepa.{name} shortcut is deprecated.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_legacy))

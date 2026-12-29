@@ -228,3 +228,11 @@ def test_stream():
 
 def test_dist_alias():
     assert pj.utils.AllReduce is pj.distributed.AllReduce
+
+
+def test_public():
+    assert len(pj.__all__) <= 24
+    import pytest
+
+    with pytest.warns(DeprecationWarning):
+        assert pj.LinearProbeTrainer is pj.training.LinearProbeTrainer
