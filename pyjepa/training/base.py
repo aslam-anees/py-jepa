@@ -388,6 +388,10 @@ class BaseTrainer:
                     sums = {}
                 self._last = index % limit == self._divisor - 1
                 self.batch = to_device(batch, self.device)
+                if self.state.step == 0 and self._first:
+                    for callback in self.callbacks:
+                        if hasattr(callback, "check_initial"):
+                            callback.check_initial(self)
                 sync = self.ddp.no_sync() if self.ddp is not None and not self._last else nullcontext()
                 with sync, torch.autograd.detect_anomaly() if self.config.debug else nullcontext():
                     metrics = self.train_step(self.batch)

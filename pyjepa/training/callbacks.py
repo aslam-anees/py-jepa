@@ -157,6 +157,9 @@ class CollapseMonitor(Callback):
         self.every, self.max_samples = every, max_samples
         self.warned = False
 
+    def check_initial(self, trainer):
+        self.on_step_end(trainer, {})
+
     @torch.no_grad()
     def on_step_end(self, trainer, metrics):
         import warnings
@@ -178,12 +181,16 @@ class CollapseMonitor(Callback):
             x = x[:, 0]
         with evaluating(model):
             if isinstance(model, LeWM):
-                z = model.encode(x).mean(1)
+                z = model.encode(x).flatten(0, 1)
+            elif isinstance(model, LeJEPA):
+                if len(x) < 2:
+                    return
+                z = model.projector(model.embed(x))
             else:
                 z = model.encoder(x)
                 if z.ndim == 3:
                     z = z.mean(1)
-            report = embedding_stats(z, per_dimension=True)
+            report = embedding_stats(z, per_dimension=True, projected=isinstance(model, (LeWM, LeJEPA)))
             if hasattr(model, "target_encoder"):
                 target = model.target_encoder(x).mean(1)
                 report["target_distance"] = float((target - z).square().mean().sqrt())
@@ -198,7 +205,13 @@ class CollapseMonitor(Callback):
             report.update({f"std/{i}": v for i, v in enumerate(values)})
         report.pop("output_shape")
         trainer.recorder.record(trainer, "health", report)
-        if report.get("collapsed") and not self.warned:
+        if not trainer.state.step and report.get("collapsed"):
+            warnings.warn(
+                "Your images look very alike before training. Check input diversity.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        elif report.get("collapsed") and not self.warned:
             warnings.warn(
                 "Possible embedding collapse. Check for duplicate inputs, reduce LR or increase regularization.",
                 RuntimeWarning,

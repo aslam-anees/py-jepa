@@ -32,3 +32,10 @@ def test_refresh(tmp_path):
     run.fit(data, device="cpu", output_dir=tmp_path, batch_size=4)
     bn = run.model.projector.net[1]
     assert bn.num_batches_tracked == 2 and bn.running_var.mean() < 0.5
+
+
+def test_collapse_reason():
+    z = torch.randn(64, 96)
+    assert pj.embedding_stats(1 + 0.0002 * z)["reason"]
+    assert pj.embedding_stats(0.05 * z, projected=True)["collapsed"]
+    assert not pj.embedding_stats(z, projected=True)["collapsed"]
