@@ -126,3 +126,7 @@ def test_uint8():
     y = pipe(x, a)
     assert y.shape[1] == 5
     torch.testing.assert_close(y, pipe(x.float() / 255, a))
+
+
+def test_act():
+    assert hasattr(pj.WorldModelPolicy, "act")

@@ -108,6 +108,8 @@ class WorldModelPolicy:
         self._history = recorded[:, -getattr(self.model, "history_size", 3) :].clone()
         return executed
 
+    act = __call__
+
     def reset(self):
         """Forget the previous episode's warm start."""
         self._last_actions = None

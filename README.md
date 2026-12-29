@@ -232,10 +232,10 @@ train_lewm(model, loader, epochs=100, lr=3e-4, sigreg_weight=0.1, num_preds=5,
 
 ```python
 import torch
-from pyjepa import build_lewm, vit_small, CEMPlanner, PlanConfig
+from pyjepa import build_lewm, vit_micro, CEMPlanner, PlanConfig
 
-model = build_lewm(vit_small(img_size=84, patch_size=12), action_dim=4,
-                   emb_dim=384, history_size=3)
+model = build_lewm(vit_micro(img_size=84, patch_size=12), action_dim=4,
+                   emb_dim=96, pred_depth=1, history_size=3)
 model.eval()
 
 # Current observation window and goal image
@@ -247,7 +247,7 @@ info = {
 
 planner = CEMPlanner(PlanConfig(
     horizon=10, action_dim=4,
-    num_samples=512, num_elites=64, num_iters=5,
+    num_samples=32, num_elites=8, num_iters=2,
 ))
 best_action_seq = planner(model, info)   # (H, A)
 action_to_execute = best_action_seq[0]  # first action
@@ -525,15 +525,12 @@ rs   = RandomShootingPlanner(cfg)
 ```python
 from pyjepa.planning import WorldModelPolicy, PlanConfig, CEMPlanner
 
-policy = WorldModelPolicy(
-    model=lewm_model,
-    solver=CEMPlanner(PlanConfig(horizon=10, action_dim=4, num_samples=512)),
-    config=PlanConfig(horizon=10, action_dim=4),
-)
-
-# At each environment step:
-obs = env.reset()
-action = policy.act({"pixels": obs_tensor, "goal": goal_tensor})
+# Reuse model and info from the LeWM planning example above.
+cfg = PlanConfig(horizon=10, action_dim=4, num_samples=32, num_elites=8)
+policy = WorldModelPolicy(model, CEMPlanner(cfg), cfg)
+action = policy.act(info)
+assert action.shape == (1, 4)
+policy.reset()  # at the next episode boundary
 ```
 
 ---

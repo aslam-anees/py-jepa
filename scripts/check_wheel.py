@@ -28,6 +28,8 @@ scope = {}
 blocks = re.findall(r"```python\n(.*?)```", (root / "README.md").read_text(encoding="utf8"), re.S)
 for i, block in enumerate(blocks):
     program = compile(block, f"README example {i + 1}", "exec")
-    if i < 3:
+    if i < 3 or any(
+        s in block for s in ("best_action_seq = planner(", "cem  = CEMPlanner(cfg)", "action = policy.act(")
+    ):
         exec(program, scope)
-print(f"{len(blocks)} examples compiled, three ran, import {elapsed:.3f}s")
+print(f"{len(blocks)} examples compiled, quickstarts and planning ran, import {elapsed:.3f}s")
