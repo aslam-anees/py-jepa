@@ -37,12 +37,16 @@ class LeJEPA(_Regularized):
         sigreg_weight: float = 0.05,
         num_proj: int = 256,
         projector: nn.Module | None = None,
+        projector_norm: str | None = "batch",
     ):
         super().__init__(sigreg_weight, num_proj)
         self.encoder = encoder
         if projector is None:
             dim = encoder.embed_dim
-            projector = nn.Sequential(nn.Linear(dim, dim), nn.GELU(), nn.Linear(dim, projection_dim))
+            if projector_norm not in ("batch", None):
+                raise ValueError("projector_norm must be 'batch' or None")
+            norm = [nn.BatchNorm1d(dim, track_running_stats=False)] if projector_norm else []
+            projector = nn.Sequential(nn.Linear(dim, dim), *norm, nn.GELU(), nn.Linear(dim, projection_dim))
         self.projector = projector
 
     def embed(self, images):

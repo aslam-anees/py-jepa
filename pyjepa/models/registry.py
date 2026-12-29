@@ -103,6 +103,12 @@ def create_predictor(name: str, **kwargs: Any) -> nn.Module:
 def _configured(factory):
     @wraps(factory)
     def construct(name="ijepa", **options):
+        if name in ("lewm", "lejepa"):
+            options.setdefault("projector_norm", "batch")
+            if options["projector_norm"] is nn.LayerNorm:
+                options["projector_norm"] = "layer"
+            elif options["projector_norm"] is nn.BatchNorm1d:
+                options["projector_norm"] = "batch_both"
         model = factory(name, **options)
         model._pyjepa_config = {"name": name, **options}
         model._pyjepa_family = name
@@ -245,7 +251,7 @@ def build_lewm(
     projector_hidden: int = 1024,
     use_projector: bool = True,
     use_pred_proj: bool = True,
-    projector_norm: type[nn.Module] | None = nn.LayerNorm,
+    projector_norm: str | type[nn.Module] | None = "batch",
 ) -> LeWM:
     """Convenience builder for a LeWM model around any encoder.
 
@@ -253,15 +259,23 @@ def build_lewm(
     the latent dim from the encoder's output and wire up the predictor.
 
     Args:
-        projector_norm: normalization layer for the projector heads. LayerNorm
-            (default) is robust to batch-size-1 inference; pass ``nn.BatchNorm1d``
-            to match the original LeWM paper's checkpoint format (only safe when
-            you call ``.eval()`` before planning).
+        projector_norm: "batch" normalizes the encoder projector across samples and
+            uses LayerNorm on predictions. "layer" restores the old architecture.
+            Passing a module type explicitly applies it to both heads.
     """
     options = locals().copy()
     options.pop("encoder")
     if projector_norm is nn.LayerNorm:
-        options.pop("projector_norm")
+        options["projector_norm"] = "layer"
+    elif projector_norm is nn.BatchNorm1d:
+        options["projector_norm"] = "batch_both"
+    pred_norm = nn.LayerNorm if projector_norm == "batch" else projector_norm
+    if isinstance(projector_norm, str):
+        norms = {"batch": nn.BatchNorm1d, "layer": nn.LayerNorm, "batch_both": nn.BatchNorm1d}
+        if projector_norm not in norms:
+            raise ValueError("Unknown projector_norm")
+        projector_norm = norms[projector_norm]
+        pred_norm = norms.get(pred_norm, pred_norm)
     pred_hidden_dim = pred_hidden_dim or emb_dim
     predictor = ARPredictor(
         num_frames=history_size,
@@ -285,9 +299,7 @@ def build_lewm(
         else None
     )
     pred_proj = (
-        MLPProjector(
-            input_dim=emb_dim, hidden_dim=projector_hidden, output_dim=emb_dim, norm_fn=projector_norm
-        )
+        MLPProjector(input_dim=emb_dim, hidden_dim=projector_hidden, output_dim=emb_dim, norm_fn=pred_norm)
         if use_pred_proj
         else None
     )

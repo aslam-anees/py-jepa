@@ -241,7 +241,10 @@ class BaseTrainer:
                     sampler.set_epoch(epoch)
             self.state.epoch = epoch
             self.metrics.meters.clear()
+            self._collect_stats = val_loader is not None or bool(self.config.save_every_epochs)
             self._train_epoch(train_loader)
+            if self._collect_stats:
+                self.prepare_eval()
             if val_loader is not None:
                 self._validate(val_loader)
             summary = self.metrics.summary()
@@ -307,6 +310,9 @@ class BaseTrainer:
             logger.info(f"training complete: {self.state.step} steps in {elapsed:.1f}s")
 
         return self.state
+
+    def prepare_eval(self):
+        """Refresh model statistics before validation and checkpointing."""
 
     def _schedule(self, loader):
         if not hasattr(self, "iterations_per_epoch"):

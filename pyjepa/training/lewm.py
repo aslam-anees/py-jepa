@@ -23,7 +23,7 @@ class LeWMConfig:
     warmup_epochs: int = 5
     history_size: int = 3
     num_preds: int = 1
-    sigreg_weight: float = 1.0
+    sigreg_weight: float = 0.09
     sigreg_knots: int = 17
     sigreg_num_proj: int = 1024
 
@@ -58,9 +58,40 @@ class LeWMTrainer(BaseTrainer):
             final_lr=lewm_config.final_lr,
             T_max=total_steps,
         )
+        self._samples = []
+        self._collect_stats = False
         self.sigreg = SIGReg(knots=lewm_config.sigreg_knots, num_proj=lewm_config.sigreg_num_proj).to(
             self.device
         )
+
+    def training_metrics(self, batch):
+        # Keep a bounded calibration sample without iterating a user loader twice.
+        if self._bn() is not None and len(self._samples) < 20 and self._collect_stats:
+            pixels = batch["pixels"]
+            count = max(1, min(32, 8_000_000 // (pixels[0].numel() * pixels.element_size())))
+            self._samples.append(pixels[:count].detach().clone())
+        return self.val_step(batch)
+
+    def _bn(self):
+        return next((m for m in self.model.projector.modules() if isinstance(m, torch.nn.BatchNorm1d)), None)
+
+    @torch.no_grad()
+    def prepare_eval(self):
+        if not self._samples:
+            return
+        bn = self._bn()
+        momentum = bn.momentum
+        self.model.eval()
+        try:
+            bn.reset_running_stats()
+            bn.train()
+            bn.momentum = None
+            for pixels in self._samples:
+                self.model.encode(pixels.to(self.device))
+        finally:
+            bn.momentum = momentum
+            self.model.train()
+            self._samples.clear()
 
     def val_step(self, batch):
         cfg = self.lewm_config
@@ -94,7 +125,7 @@ def train_lewm(
     *,
     epochs: int = 100,
     lr: float = 1e-4,
-    sigreg_weight: float = 1.0,
+    sigreg_weight: float = 0.09,
     history_size: int = 3,
     output_dir: str = "runs/lewm",
     val_loader=None,

@@ -491,7 +491,7 @@ def _run_lewm(cfg, logger) -> int:
         loader,
         epochs=cfg.get("epochs", 100),
         lr=cfg.get("lr", 1e-4),
-        sigreg_weight=cfg.get("sigreg_weight", 1.0),
+        sigreg_weight=cfg.get("sigreg_weight", 0.09),
         history_size=cfg.get("history_size", 3),
         output_dir=cfg.get("output_dir", "runs/lewm"),
         device=cfg.get("device", "auto"),

@@ -98,6 +98,8 @@ class Experiment:
         self.config.update(encoder_kwargs=encoder_kwargs, predictor_kwargs=predictor_kwargs, **extra)
         if kind == "lejepa":
             self.config.update(projection_dim=projection_dim, sigreg_weight=sigreg_weight, num_proj=num_proj)
+        if kind in ("lewm", "lejepa"):
+            self.config.setdefault("projector_norm", "batch")
         c = (encoder_kwargs or {}).get("in_chans", 3)
         self.shape = (c, img_size, img_size) if kind != "vjepa" else (c, num_frames, img_size, img_size)
         self.grid = dict(
@@ -114,7 +116,10 @@ class Experiment:
     def load(cls, path) -> "Experiment":
         """Rebuild a saved experiment on CPU. Custom encoders must be registered first."""
         data = torch.load(path, map_location="cpu", weights_only=True)
-        experiment = cls(**data["config"])
+        config = data["config"]
+        if config["kind"] in ("lewm", "lejepa"):
+            config.setdefault("projector_norm", "layer" if config["kind"] == "lewm" else None)
+        experiment = cls(**config)
         experiment.model.load_state_dict(data["weights"])
         return experiment
 

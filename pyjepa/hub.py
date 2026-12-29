@@ -241,7 +241,10 @@ def _load_local(path: Path) -> nn.Module:
     if config.get("build"):
         from .models import create_jepa
 
-        model = create_jepa(**config["build"])
+        options = config["build"]
+        if options["name"] in ("lewm", "lejepa"):
+            options.setdefault("projector_norm", "layer" if options["name"] == "lewm" else None)
+        model = create_jepa(**options)
     elif model_id in _REGISTRY:
         model = from_preset(model_id, **config.get("overrides", {}))
     else:
