@@ -52,7 +52,9 @@ def doctor(run, batch, *, steps=5, lr=0.001, epochs=1, batches=1, mask_ratio=0.6
             raise ValueError("Context and targets overlap")
         total = model.encoder.backbone.pos_embed.size(1)
         report["mask_coverage"] = float(torch.cat(pred, 1).unique().numel() / total)
-        report["target_fraction"] = pred[0].size(1) / total
+        report["target_fraction"] = sum(float(t.unique().numel()) for t in torch.cat(pred, 1)) / (
+            len(x) * total
+        )
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
     model.train()
     for _ in range(steps):

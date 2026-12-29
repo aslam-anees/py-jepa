@@ -29,7 +29,7 @@ class JointModel(nn.Module):
 
 
 def masked_batch(batch, grid, ratio=0.6):
-    from ..masks import RandomPatchMaskCollator
+    from ..masks import MultiBlock3DMaskCollator
     from ..training.ijepa import _extract_pixels
 
     if isinstance(batch, (list, tuple)) and len(batch) == 3 and isinstance(batch[1], (list, tuple)):
@@ -37,6 +37,8 @@ def masked_batch(batch, grid, ratio=0.6):
     x = _extract_pixels(batch)
     if not 0 < ratio < 1:
         raise ValueError("Use 0 < mask_ratio < 1")
-    collate = RandomPatchMaskCollator([{"ratio": ratio}], **grid)
+    # Nominal area across four targets. Overlaps reduce the union.
+    scale = ratio / 4
+    collate = MultiBlock3DMaskCollator([dict(num_blocks=4, spatial_scale=(scale, scale))], **grid)
     _, contexts, targets = collate(range(len(x)))
     return x, [m.to(x.device) for m in contexts], [m.to(x.device) for m in targets]

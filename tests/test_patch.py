@@ -159,3 +159,9 @@ def test_monitor_short(tmp_path):
 def test_baselines():
     run = pj.JEPA("temporal")
     assert "copy_last" in run.evaluate(torch.randn(8, 6, 1))
+
+
+def test_default_blocks():
+    m = pj.JEPA("ijepa", **small).model
+    _, _, blocks = m.prepare_batch(torch.randn(8, 3, 32, 32))
+    assert len(blocks) == 4
