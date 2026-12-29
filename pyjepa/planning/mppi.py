@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import torch
-import torch.nn as nn
 
 from .policy import PlanConfig
 from .solver import solve
@@ -34,5 +32,5 @@ class MPPIPlanner:
             config = cfg
         self.cfg = config
 
-    def __call__(self,model,info,action_init=None):
-        return solve(self.cfg,model,info,action_init,"mppi")
+    def __call__(self, model, info, action_init=None):
+        return solve(self.cfg, model, info, action_init, "mppi")

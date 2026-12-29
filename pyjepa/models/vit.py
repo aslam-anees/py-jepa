@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from functools import partial
-from typing import Optional, Tuple
+from typing import Optional
 
 import torch
 import torch.nn as nn
@@ -61,7 +61,8 @@ class VisionTransformer(nn.Module):
         super().__init__()
         if kwargs:
             from .options import reject_unknown
-            reject_unknown(kwargs,self.__init__)
+
+            reject_unknown(kwargs, self.__init__)
         self.num_features = self.embed_dim = embed_dim
         self.num_heads = num_heads
         self.out_layers = out_layers
@@ -84,9 +85,7 @@ class VisionTransformer(nn.Module):
             self.num_patches = (img_size // patch_size) * (img_size // patch_size)
 
         self.uniform_power = uniform_power
-        self.pos_embed = nn.Parameter(
-            torch.zeros(1, self.num_patches, embed_dim), requires_grad=False
-        )
+        self.pos_embed = nn.Parameter(torch.zeros(1, self.num_patches, embed_dim), requires_grad=False)
 
         self.blocks = nn.ModuleList(
             [
@@ -166,7 +165,7 @@ class VisionTransformer(nn.Module):
             N_t = self.num_frames // self.tubelet_size
             N_h = N_w = self.input_size // self.patch_size
             assert N_h * N_w * N_t == N, "Positional embedding initialized incorrectly"
-            size=(T,H,W)
+            size = (T, H, W)
             pos_embed = F.interpolate(
                 pos_embed.reshape(1, N_t, N_h, N_w, D).permute(0, 4, 1, 2, 3),
                 size=size,
@@ -178,7 +177,7 @@ class VisionTransformer(nn.Module):
         _, _, H, W = x.shape
         if H == self.input_size and W == self.input_size:
             return pos_embed
-        size=(H//self.patch_size,W//self.patch_size)
+        size = (H // self.patch_size, W // self.patch_size)
         pos_embed = F.interpolate(
             pos_embed.reshape(1, int(math.sqrt(N)), int(math.sqrt(N)), D).permute(0, 3, 1, 2),
             size=size,
@@ -186,6 +185,16 @@ class VisionTransformer(nn.Module):
             align_corners=False,
         )
         return pos_embed.permute(0, 2, 3, 1).view(1, -1, D)
+
+    def attention_map(self, x, layer=-1):
+        """Attention weights for one block, skipping subsequent blocks."""
+        block = self.blocks[layer]
+        tokens = self.patch_embed(x) + self.interpolate_pos_encoding(x, self.pos_embed)
+        for current in self.blocks:
+            if current is block:
+                return current(tokens, return_attention=True)
+            tokens = current(tokens)
+        raise IndexError(layer)
 
     def forward(
         self,
@@ -208,8 +217,10 @@ class VisionTransformer(nn.Module):
             masks = [masks]
 
         pos_embed = self.pos_embed
-        if not interpolate_pos_encoding and (x.shape[-2:]!=(self.input_size,self.input_size) or
-                (self.is_video and x.shape[2]!=self.num_frames)):
+        if not interpolate_pos_encoding and (
+            x.shape[-2:] != (self.input_size, self.input_size)
+            or (self.is_video and x.shape[2] != self.num_frames)
+        ):
             raise ValueError("Input grid changed. Set interpolate_pos_encoding=True")
         if interpolate_pos_encoding:
             pos_embed = self.interpolate_pos_encoding(x, pos_embed)
@@ -231,41 +242,50 @@ class VisionTransformer(nn.Module):
         return self.norm(x)
 
 
-def _make_vit(width, layers, heads, patch_size, **kwargs) -> VisionTransformer:
-    options = dict(embed_dim=width, depth=layers, num_heads=heads, patch_size=patch_size,
-                   mlp_ratio=4.0, qkv_bias=True, norm_layer=partial(nn.LayerNorm, eps=1e-6))
+def _make_vit(name, width, layers, heads, patch_size, **kwargs) -> VisionTransformer:
+    options = dict(
+        embed_dim=width,
+        depth=layers,
+        num_heads=heads,
+        patch_size=patch_size,
+        mlp_ratio=4.0,
+        qkv_bias=True,
+        norm_layer=partial(nn.LayerNorm, eps=1e-6),
+    )
     options.update(kwargs)
-    return VisionTransformer(**options)
+    model = VisionTransformer(**options)
+    model._pyjepa_encoder = (name, {"patch_size": patch_size, **kwargs})
+    return model
 
 
 def vit_micro(patch_size: int = 16, **kwargs) -> VisionTransformer:
     """Four blocks for fast CPU experiments and low-resolution inputs."""
-    return _make_vit(96, 4, 3, patch_size, **kwargs)
+    return _make_vit("vit_micro", 96, 4, 3, patch_size, **kwargs)
 
 
 def vit_tiny(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return _make_vit(192, 12, 3, patch_size, **kwargs)
+    return _make_vit("vit_tiny", 192, 12, 3, patch_size, **kwargs)
 
 
 def vit_small(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return _make_vit(384, 12, 6, patch_size, **kwargs)
+    return _make_vit("vit_small", 384, 12, 6, patch_size, **kwargs)
 
 
 def vit_base(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return _make_vit(768, 12, 12, patch_size, **kwargs)
+    return _make_vit("vit_base", 768, 12, 12, patch_size, **kwargs)
 
 
 def vit_large(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return _make_vit(1024, 24, 16, patch_size, **kwargs)
+    return _make_vit("vit_large", 1024, 24, 16, patch_size, **kwargs)
 
 
 def vit_huge(patch_size: int = 16, **kwargs) -> VisionTransformer:
-    return _make_vit(1280, 32, 16, patch_size, **kwargs)
+    return _make_vit("vit_huge", 1280, 32, 16, patch_size, **kwargs)
 
 
 def vit_giant(patch_size: int = 16, **kwargs) -> VisionTransformer:
     kwargs.setdefault("mlp_ratio", 48 / 11)
-    return _make_vit(1408, 40, 16, patch_size, **kwargs)
+    return _make_vit("vit_giant", 1408, 40, 16, patch_size, **kwargs)
 
 
 VIT_EMBED_DIMS: dict[str, int] = {

@@ -50,7 +50,8 @@ class VisionTransformerPredictor(nn.Module):
         super().__init__()
         if kwargs:
             from .options import reject_unknown
-            reject_unknown(kwargs,self.__init__)
+
+            reject_unknown(kwargs, self.__init__)
         self.predictor_embed = nn.Linear(embed_dim, predictor_embed_dim, bias=True)
 
         self.mask_tokens: Optional[nn.ParameterList] = None
@@ -148,7 +149,7 @@ class VisionTransformerPredictor(nn.Module):
         T = torch.randint(0, steps, (len(x),))
         alpha = torch.tensor(alpha_scheduler, device=x.device)[T].unsqueeze(-1).unsqueeze(-1)
         x = torch.nn.functional.layer_norm(x, (x.size(-1),))
-        return alpha ** 0.5 * x + (1.0 - alpha) ** 0.5 * torch.randn(x.shape, device=x.device)
+        return alpha**0.5 * x + (1.0 - alpha) ** 0.5 * torch.randn(x.shape, device=x.device)
 
     def forward(
         self,

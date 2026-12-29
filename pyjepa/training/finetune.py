@@ -25,8 +25,8 @@ from .base import BaseTrainer, TrainConfig
 @dataclass
 class FinetuneConfig:
     num_classes: int = 1000
-    head: str = "attentive"          # "linear" | "attentive"
-    pooling: str = "mean"            # used when head == "linear"; "mean" | "cls" | "max"
+    head: str = "attentive"  # "linear" | "attentive"
+    pooling: str = "mean"  # used when head == "linear"; "mean" | "cls" | "max"
     lr: float = 5e-4
     weight_decay: float = 0.01
     warmup_epochs: int = 5
@@ -68,8 +68,17 @@ class LinearProbeTrainer(BaseTrainer):
         iterations_per_epoch: Optional[int] = None,
     ) -> None:
         encoder = encoder
-        embed_dim = embed_dim or getattr(encoder, "embed_dim", None) or getattr(getattr(encoder, "backbone", None), "embed_dim", None)
-        num_heads = num_heads or getattr(encoder, "num_heads", None) or getattr(getattr(encoder, "backbone", None), "num_heads", None) or 12
+        embed_dim = (
+            embed_dim
+            or getattr(encoder, "embed_dim", None)
+            or getattr(getattr(encoder, "backbone", None), "embed_dim", None)
+        )
+        num_heads = (
+            num_heads
+            or getattr(encoder, "num_heads", None)
+            or getattr(getattr(encoder, "backbone", None), "num_heads", None)
+            or 12
+        )
         if embed_dim is None:
             raise ValueError("Could not infer embed_dim from encoder; pass it explicitly.")
 
@@ -109,13 +118,10 @@ class LinearProbeTrainer(BaseTrainer):
 
         composite = _Composite(encoder, head, freeze=ft_config.freeze_encoder)
         super().__init__(composite, train_config)
-        self.ft_config=ft_config
-        self.iterations_per_epoch=iterations_per_epoch
-        iterations_per_epoch=iterations_per_epoch or 1
+        self.ft_config = ft_config
+        self.iterations_per_epoch = iterations_per_epoch
+        iterations_per_epoch = iterations_per_epoch or 1
 
-        params = composite.head.parameters()
-        if not ft_config.freeze_encoder:
-            params = composite.parameters()
         self.optimizer = build_optimizer(
             [nn.ModuleList([composite.head])] if ft_config.freeze_encoder else [composite],
             lr=ft_config.lr,
@@ -134,7 +140,6 @@ class LinearProbeTrainer(BaseTrainer):
     def training_metrics(self, batch) -> dict:
         x, y = batch if isinstance(batch, (list, tuple)) else (batch["image"], batch["label"])
 
-
         if self.ft_config.mixup > 0:
             lam = torch.distributions.Beta(self.ft_config.mixup, self.ft_config.mixup).sample().item()
             perm = torch.randperm(x.size(0), device=x.device)
@@ -147,16 +152,18 @@ class LinearProbeTrainer(BaseTrainer):
         with self.autocast:
             logits = self.model(x)
             loss_a = F.cross_entropy(logits, y_a, label_smoothing=self.ft_config.label_smoothing)
-            loss_b = F.cross_entropy(logits, y_b, label_smoothing=self.ft_config.label_smoothing) if lam < 1.0 else 0.0
+            loss_b = (
+                F.cross_entropy(logits, y_b, label_smoothing=self.ft_config.label_smoothing)
+                if lam < 1.0
+                else 0.0
+            )
             loss = lam * loss_a + (1 - lam) * loss_b if lam < 1.0 else loss_a
-
-
 
         with torch.no_grad():
             pred = logits.argmax(dim=-1)
             acc = (pred == y).float().mean()
 
-        return {"loss":loss,"acc":acc}
+        return {"loss": loss, "acc": acc}
 
     @torch.no_grad()
     def val_step(self, batch) -> dict:

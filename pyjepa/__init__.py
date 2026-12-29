@@ -21,6 +21,24 @@ can be used independently — if you have a custom data pipeline or optimizer,
 you can drop only the model + loss into your own loop.
 """
 
+# Avoid re-import for tab completion; import these lazily
+from . import (  # noqa: F401
+    data,
+    distributed,
+    explain,
+    export,
+    inference,
+    loggers,
+    losses,
+    masks,
+    models,
+    nn,
+    planning,
+    quantize,
+    training,
+    utils,
+)
+from . import serve as _serve_module
 from ._version import __version__
 
 # Re-export the most useful entry points at the top level
@@ -33,6 +51,10 @@ from .device import (
     seed_all,
     to_device,
 )
+from .diagnostics import embedding_stats
+from .evaluator import EvalResult, Evaluator
+from .experiment import JEPA, Experiment
+from .hub import from_preset, from_pretrained, hub_info, list_pretrained, register_model, save_pretrained
 from .inference import (
     Encoder,
     Rollout,
@@ -41,7 +63,7 @@ from .inference import (
     rollout_latent,
     surprise_score,
 )
-from .losses import JEPALoss, SIGReg, VICRegLoss, VarianceRegularizer, prediction_loss
+from .losses import JEPALoss, SIGReg, VarianceRegularizer, VICRegLoss, prediction_loss
 from .masks import (
     MultiBlock3DMaskCollator,
     MultiBlockMaskCollator,
@@ -50,10 +72,10 @@ from .masks import (
 )
 from .models import (
     IJEPA,
-    LeWM,
     VJEPA,
-    ARPredictor,
     ActionEmbedder,
+    ARPredictor,
+    LeWM,
     MLPProjector,
     MultiMaskWrapper,
     PredictorMultiMaskWrapper,
@@ -73,20 +95,24 @@ from .models import (
     vit_giant,
     vit_huge,
     vit_large,
-    vit_small,
     vit_micro,
+    vit_small,
     vit_tiny,
 )
+from .models.regularized import LeJEPA, TemporalJEPA
 from .nn import AttentiveClassifier, AttentivePooler
 from .optim import (
-    CosineWDSchedule,
     EMA,
+    CosineWDSchedule,
     LinearSchedule,
     MomentumScheduler,
     WarmupCosineSchedule,
     build_optimizer,
     build_param_groups,
 )
+
+# v0.3.0 — production grade additions
+from .pipelines import Pipeline, available_pipelines, pipeline
 from .planning import (
     CEMConfig,
     CEMPlanner,
@@ -97,41 +123,56 @@ from .planning import (
     RandomShootingPlanner,
     WorldModelPolicy,
 )
+from .profiler import ProfileReport, profile
+from .registry import (
+    create_environment,
+    create_loss,
+    create_mask,
+    create_planner,
+    register_environment,
+    register_loss,
+    register_mask,
+    register_planner,
+)
 from .training import (
-    BaseTrainer,IJEPAConfig,LeWMConfig,VJEPAConfig,FinetuneConfig,
+    BaseTrainer,
+    FinetuneConfig,
+    IJEPAConfig,
     IJEPATrainer,
+    LeWMConfig,
     LeWMTrainer,
     LinearProbeTrainer,
     TrainConfig,
     TrainState,
+    VJEPAConfig,
     VJEPATrainer,
     finetune_classifier,
     train_ijepa,
     train_lewm,
     train_vjepa,
 )
+from .training.callbacks import Callback, Checkpoint, CollapseMonitor, EarlyStopping, RunLogger
+from .training.regularized import ObjectiveTrainer
+from .training.unified import Trainer
 from .utils import Config, load_config, model_summary, save_config
 
-# v0.3.0 — production grade additions
-from .pipelines import pipeline, available_pipelines, Pipeline
-from .hub import from_preset,from_pretrained, save_pretrained, list_pretrained, hub_info, register_model
-from .evaluator import Evaluator, EvalResult
-from .profiler import profile, ProfileReport
-from . import quantize, export, distributed, loggers, serve as _serve_module
-
-# Avoid re-import for tab completion; import these lazily
-from . import data, inference, losses, masks, models, nn, planning, training, utils  # noqa: F401
-
-from .diagnostics import embedding_stats
-from .experiment import Experiment,JEPA
-from .training.unified import Trainer
-from .training.callbacks import Callback,Checkpoint,EarlyStopping,RunLogger
-from .models.regularized import LeJEPA, TemporalJEPA
-from .training.regularized import ObjectiveTrainer
-
-from .registry import register_mask,create_mask,register_planner,create_planner,register_loss,create_loss,register_environment,create_environment
-
-__all__ = ['register_mask','create_mask','register_planner','create_planner','register_loss','create_loss','register_environment','create_environment',"Callback","Checkpoint","EarlyStopping","RunLogger","JEPA","Trainer",
+__all__ = [
+    "CollapseMonitor",
+    "explain",
+    "register_mask",
+    "create_mask",
+    "register_planner",
+    "create_planner",
+    "register_loss",
+    "create_loss",
+    "register_environment",
+    "create_environment",
+    "Callback",
+    "Checkpoint",
+    "EarlyStopping",
+    "RunLogger",
+    "JEPA",
+    "Trainer",
     "embedding_stats",
     "LeJEPA",
     "TemporalJEPA",
@@ -141,7 +182,11 @@ __all__ = ['register_mask','create_mask','register_planner','create_planner','re
     "ActionEmbedder",
     "AttentiveClassifier",
     "AttentivePooler",
-    "BaseTrainer","IJEPAConfig","LeWMConfig","VJEPAConfig","FinetuneConfig",
+    "BaseTrainer",
+    "IJEPAConfig",
+    "LeWMConfig",
+    "VJEPAConfig",
+    "FinetuneConfig",
     "CEMConfig",
     "CEMPlanner",
     "Config",
@@ -190,7 +235,8 @@ __all__ = ['register_mask','create_mask','register_planner','create_planner','re
     "available_pipelines",
     "distributed",
     "export",
-    "from_pretrained","from_preset",
+    "from_pretrained",
+    "from_preset",
     "hub_info",
     "list_pretrained",
     "loggers",

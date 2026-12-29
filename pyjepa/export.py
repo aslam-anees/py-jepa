@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, Optional, Sequence
+from typing import Optional, Sequence
 
 import torch
 import torch.nn as nn
@@ -22,6 +22,7 @@ logger = get_logger()
 # ---------------------------------------------------------------------------
 # ONNX
 # ---------------------------------------------------------------------------
+
 
 def to_pt2(model: nn.Module, output_path: str | Path, example_input: torch.Tensor) -> Path:
     """Save a fixed-shape inference graph for torch.export.load()."""
@@ -57,7 +58,7 @@ def to_onnx(
 
     if dynamic_axes is None:
         dynamic_axes = {
-            input_names[0]:  {0: "batch"},
+            input_names[0]: {0: "batch"},
             output_names[0]: {0: "batch"},
         }
 
@@ -84,6 +85,7 @@ def to_onnx(
 # ---------------------------------------------------------------------------
 # TorchScript
 # ---------------------------------------------------------------------------
+
 
 def to_torchscript(
     model: nn.Module,
@@ -125,6 +127,7 @@ def to_torchscript(
 # SafeTensors (optional)
 # ---------------------------------------------------------------------------
 
+
 def to_safetensors(model: nn.Module, output_path: str | Path) -> Path:
     """Export a state dict to SafeTensors.
 
@@ -133,9 +136,7 @@ def to_safetensors(model: nn.Module, output_path: str | Path) -> Path:
     try:
         from safetensors.torch import save_file
     except ImportError as e:
-        raise ImportError(
-            "safetensors is not installed. Run: pip install safetensors"
-        ) from e
+        raise ImportError("safetensors is not installed. Run: pip install safetensors") from e
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     state = {k: v.contiguous() for k, v in model.state_dict().items()}
@@ -147,6 +148,7 @@ def to_safetensors(model: nn.Module, output_path: str | Path) -> Path:
 # ---------------------------------------------------------------------------
 # CoreML (Apple Silicon deployment, optional)
 # ---------------------------------------------------------------------------
+
 
 def to_coreml(
     model: nn.Module,
@@ -163,9 +165,7 @@ def to_coreml(
             raise ValueError("CoreML conversion requires a PyTorch build with torch.jit.trace")
         import coremltools as ct
     except ImportError as e:
-        raise ImportError(
-            "coremltools is not installed. Run: pip install coremltools"
-        ) from e
+        raise ImportError("coremltools is not installed. Run: pip install coremltools") from e
 
     if example_input is None:
         if input_shape is None:

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import torch
-from .contract import JointModel, StepOutput
 from torch import nn
 from torch.nn import functional as F
 
 from ..losses import SIGReg
+from .contract import JointModel
 
 
 class _Regularized(JointModel):

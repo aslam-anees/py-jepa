@@ -448,6 +448,7 @@ def _run_lewm(cfg, logger) -> int:
         cfg.data.path,
         window=cfg.get("window", cfg.get("history_size", 3) + cfg.get("num_preds", 1)),
         frameskip=cfg.get("frameskip", 1),
+        action_mode=cfg.get("action_mode", "stack"),
     )
     loader = DataLoader(
         dataset,
@@ -464,7 +465,7 @@ def _run_lewm(cfg, logger) -> int:
     )
     model = build_lewm(
         encoder,
-        action_dim=cfg.action_dim,
+        action_dim=cfg.action_dim * (dataset.frameskip if dataset.action_mode == "stack" else 1),
         history_size=cfg.get("history_size", 3),
         pred_depth=cfg.get("pred_depth", 6),
         emb_dim=cfg.get("emb_dim", 384),
@@ -622,15 +623,17 @@ def _cmd_profile(args: argparse.Namespace) -> int:
 def _cmd_evaluate(args: argparse.Namespace) -> int:
     """Evaluate saved (features, labels) tensors or encode samples first."""
     import torch
+
     from .evaluator import Evaluator
     from .hub import from_pretrained
 
     def loader(path):
-        samples,labels=torch.load(path,map_location="cpu",weights_only=True)
-        return torch.utils.data.DataLoader(torch.utils.data.TensorDataset(samples,labels),batch_size=32)
-    model=from_pretrained(args.model) if args.model else torch.nn.Identity()
-    evaluator=Evaluator(getattr(model,"encoder",model),device=args.device)
-    print(evaluator.knn(loader(args.train),loader(args.val),k=args.k))
+        samples, labels = torch.load(path, map_location="cpu", weights_only=True)
+        return torch.utils.data.DataLoader(torch.utils.data.TensorDataset(samples, labels), batch_size=32)
+
+    model = from_pretrained(args.model) if args.model else torch.nn.Identity()
+    evaluator = Evaluator(getattr(model, "encoder", model), device=args.device)
+    print(evaluator.knn(loader(args.train), loader(args.val), k=args.k))
     return 0
 
 
@@ -855,16 +858,32 @@ def _make_parser() -> argparse.ArgumentParser:
     )
     p_prof.set_defaults(func=_cmd_profile)
 
+    from .doctor import command
+
+    doctor = sub.add_parser("doctor", help="Check a training batch on a disposable model copy")
+    doctor.add_argument(
+        "kind", nargs="?", default="ijepa", choices=["ijepa", "vjepa", "temporal", "lejepa", "lewm"]
+    )
+    doctor.add_argument("--checkpoint", type=Path, help="Experiment export overriding kind")
+    doctor.add_argument("--data", type=Path, help="Saved tensor or trajectory dictionary")
+    doctor.add_argument("--steps", type=int, default=5)
+    doctor.add_argument("--epochs", type=int, default=1)
+    doctor.add_argument("--batches", type=int, default=1)
+    doctor.add_argument("--lr", type=float, default=0.001)
+    doctor.add_argument("--device", default="cpu")
+    doctor.add_argument("--json", action="store_true")
+    doctor.set_defaults(func=command)
+
     # -- evaluate --
     p_eval = sub.add_parser(
         "evaluate",
         help="Run a downstream evaluation (see API docs).",
     )
-    for split in ("train","val"):
-        p_eval.add_argument("--"+split,required=True,help="Torch file containing (samples, labels)")
-    p_eval.add_argument("--model",help="Optional local model directory for raw samples")
-    p_eval.add_argument("--device",default="auto")
-    p_eval.add_argument("-k","--k",type=int,default=20)
+    for split in ("train", "val"):
+        p_eval.add_argument("--" + split, required=True, help="Torch file containing (samples, labels)")
+    p_eval.add_argument("--model", help="Optional local model directory for raw samples")
+    p_eval.add_argument("--device", default="auto")
+    p_eval.add_argument("-k", "--k", type=int, default=20)
     p_eval.set_defaults(func=_cmd_evaluate)
 
     return parser
@@ -880,7 +899,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return args.func(args)
-    except (FileExistsError,FileNotFoundError, ValueError, FloatingPointError, ImportError, KeyError) as error:
+    except (
+        FileExistsError,
+        FileNotFoundError,
+        ValueError,
+        FloatingPointError,
+        ImportError,
+        KeyError,
+    ) as error:
         parser.error(str(error))
 
 

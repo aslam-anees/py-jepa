@@ -1,11 +1,11 @@
 """Train LeWM with one-step dynamics over an autoregressive horizon."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Optional
 
 import torch
-import torch.nn as nn
 
 from ..losses.sigreg import SIGReg
 from ..models.lewm import LeWM
@@ -39,8 +39,8 @@ class LeWMTrainer(BaseTrainer):
         iterations_per_epoch: Optional[int] = None,
     ) -> None:
         super().__init__(model, train_config)
-        self.iterations_per_epoch=iterations_per_epoch
-        iterations_per_epoch=iterations_per_epoch or 1
+        self.iterations_per_epoch = iterations_per_epoch
+        iterations_per_epoch = iterations_per_epoch or 1
         self.lewm_config = lewm_config
         total_steps = iterations_per_epoch * train_config.epochs
 
@@ -58,30 +58,34 @@ class LeWMTrainer(BaseTrainer):
             final_lr=lewm_config.final_lr,
             T_max=total_steps,
         )
-        self.sigreg = SIGReg(knots=lewm_config.sigreg_knots, num_proj=lewm_config.sigreg_num_proj).to(self.device)
+        self.sigreg = SIGReg(knots=lewm_config.sigreg_knots, num_proj=lewm_config.sigreg_num_proj).to(
+            self.device
+        )
 
-    def val_step(self,batch):
-        cfg=self.lewm_config
-        if getattr(self,"infer_horizon",False):
+    def val_step(self, batch):
+        cfg = self.lewm_config
+        if getattr(self, "infer_horizon", False):
             from dataclasses import replace
-            cfg=replace(cfg,num_preds=batch["pixels"].size(1)-cfg.history_size)
-        return world_loss(self.model,batch,cfg,self.sigreg)
+
+            cfg = replace(cfg, num_preds=batch["pixels"].size(1) - cfg.history_size)
+        return world_loss(self.model, batch, cfg, self.sigreg)
 
 
-def prediction_errors(model,z,actions,history,steps):
+def prediction_errors(model, z, actions, history, steps):
     from ..models.lewm import unroll
-    if z.size(1)!=history+steps:
+
+    if z.size(1) != history + steps:
         raise ValueError("Set trajectory window = history_size + num_preds")
-    pred=unroll(model,z[:,:history],actions,history,steps)
-    return (pred-z[:,history:]).square().mean(-1)
+    pred = unroll(model, z[:, :history], actions, history, steps)
+    return (pred - z[:, history:]).square().mean(-1)
 
 
-def world_loss(model,batch,cfg,regularizer):
-    encoded=model.encode({**batch,"action":torch.nan_to_num(batch["action"])})
-    z=encoded["emb"]
-    pred=prediction_errors(model,z,encoded["act_emb"],cfg.history_size,cfg.num_preds).mean()
-    sig=regularizer(z.transpose(0,1))
-    return {"loss":pred+cfg.sigreg_weight*sig,"loss_pred":pred,"loss_sigreg":sig}
+def world_loss(model, batch, cfg, regularizer):
+    encoded = model.encode({**batch, "action": torch.nan_to_num(batch["action"])})
+    z = encoded["emb"]
+    pred = prediction_errors(model, z, encoded["act_emb"], cfg.history_size, cfg.num_preds).mean()
+    sig = regularizer(z.transpose(0, 1))
+    return {"loss": pred + cfg.sigreg_weight * sig, "loss_pred": pred, "loss_sigreg": sig}
 
 
 def train_lewm(

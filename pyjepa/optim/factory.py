@@ -33,7 +33,11 @@ def build_param_groups(
             if not p.requires_grad or id(p) in seen:
                 continue
             seen.add(id(p))
-            if exclude_bias_and_norm and ("bias" in n or p.ndim == 1 or any(key in n for key in ("mask_token","pos_embed","position_embed"))):
+            if exclude_bias_and_norm and (
+                "bias" in n
+                or p.ndim == 1
+                or any(key in n for key in ("mask_token", "pos_embed", "position_embed"))
+            ):
                 nodecay_params.append(p)
             else:
                 decay_params.append(p)
@@ -60,7 +64,9 @@ def build_optimizer(
 
     Supported optimizers: ``adamw``, ``adam``, ``sgd``, ``lion`` (if installed).
     """
-    groups = build_param_groups(modules, weight_decay=weight_decay, exclude_bias_and_norm=exclude_bias_and_norm)
+    groups = build_param_groups(
+        modules, weight_decay=weight_decay, exclude_bias_and_norm=exclude_bias_and_norm
+    )
     optimizer = optimizer.lower()
     if optimizer == "adamw":
         return torch.optim.AdamW(groups, lr=lr, betas=betas, eps=eps)

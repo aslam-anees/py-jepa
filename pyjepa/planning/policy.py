@@ -14,15 +14,15 @@ import torch.nn as nn
 class PlanConfig:
     """Common knobs shared by all sampling-based planners."""
 
-    horizon: int = 8                # plan length (number of action steps)
-    action_block: int = 1           # actions executed before re-planning
-    num_samples: int = 256          # candidate sequences per iteration
-    num_elites: int = 32            # top-K kept (CEM)
-    num_iters: int = 4              # refinement iterations
+    horizon: int = 8  # plan length (number of action steps)
+    action_block: int = 1  # actions executed before re-planning
+    num_samples: int = 256  # candidate sequences per iteration
+    num_elites: int = 32  # top-K kept (CEM)
+    num_iters: int = 4  # refinement iterations
     action_dim: int = 2
     action_min: float = -1.0
     action_max: float = 1.0
-    temperature: float = 1.0        # MPPI softmin temperature
+    temperature: float = 1.0  # MPPI softmin temperature
     init_mean: Optional[torch.Tensor] = None
     init_std: float = 1.0
     seed: int = 0
@@ -38,7 +38,10 @@ class RandomPolicy:
 
     def __call__(self, info: dict) -> torch.Tensor:
         H, A = self.cfg.horizon, self.cfg.action_dim
-        a = torch.rand(H, A, generator=self.gen) * (self.cfg.action_max - self.cfg.action_min) + self.cfg.action_min
+        a = (
+            torch.rand(H, A, generator=self.gen) * (self.cfg.action_max - self.cfg.action_min)
+            + self.cfg.action_min
+        )
         return a
 
 
@@ -88,11 +91,11 @@ class WorldModelPolicy:
         init = self._last_actions
         actions = self.solver(self.model, info, action_init=init)
         # Cache last plan, shifted by one step (warm-start)
-        n=min(self.cfg.action_block,actions.size(-2))
-        tail=actions[...,-1:,:].expand_as(actions[...,:n,:])
-        self._last_actions=torch.cat([actions[...,n:,:],tail],-2)
-        return actions[...,:n,:]
+        n = min(self.cfg.action_block, actions.size(-2))
+        tail = actions[..., -1:, :].expand_as(actions[..., :n, :])
+        self._last_actions = torch.cat([actions[..., n:, :], tail], -2)
+        return actions[..., :n, :]
 
     def reset(self):
         """Forget the previous episode's warm start."""
-        self._last_actions=None
+        self._last_actions = None

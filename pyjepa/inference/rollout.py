@@ -12,7 +12,6 @@ from typing import Optional
 
 import torch
 import torch.nn as nn
-from einops import rearrange
 
 
 @torch.no_grad()
@@ -27,22 +26,33 @@ def rollout_latent(
     Args:
         model: a LeWM-style model implementing ``.encode()`` and ``.predict()``.
         initial: dict with ``pixels`` of shape ``(B, T_ctx, C, H, W)``.
-        actions: ``(B, T_total, A)`` where ``T_total >= T_ctx``.
+        actions: future actions if initial contains past_actions (B, T_ctx-1, A).
+            Otherwise pass the legacy combined history and future (B, T_total, A).
         history_size: how many past frames the predictor conditions on.
 
     Returns ``(B, T_total + 1, D)`` predicted embeddings.
     """
     pixels = initial["pixels"]
-    if (pixels.ndim != 5 or actions.ndim != 3 or pixels.size(0) != actions.size(0)
-            or not 1 <= pixels.size(1) <= actions.size(1) or history_size < 1):
+    if initial.get("past_actions") is not None:
+        past = initial["past_actions"]
+        if past.shape[:2] != (len(pixels), pixels.size(1) - 1):
+            raise ValueError("Expected one past action per observed transition")
+        actions = torch.cat([past, actions], dim=1)
+    if (
+        pixels.ndim != 5
+        or actions.ndim != 3
+        or pixels.size(0) != actions.size(0)
+        or not 1 <= pixels.size(1) <= actions.size(1)
+        or history_size < 1
+    ):
         raise ValueError("Expected (B,T,C,H,W) and (B,S,A) with 1 <= T <= S and positive history_size")
     context = pixels.size(1)
-    emb = model.encode({**initial, "action": actions[:, :context]})["emb"]
+    emb = model.encode({"pixels": pixels})["emb"]
     act_full = model.action_encoder(actions)
     from ..models.lewm import unroll
-    future=unroll(model,emb,act_full,history_size,actions.size(1)-context+1)
-    return torch.cat([emb,future],1)
 
+    future = unroll(model, emb, act_full, history_size, actions.size(1) - context + 1)
+    return torch.cat([emb, future], 1)
 
 
 class Rollout:
@@ -61,6 +71,8 @@ class Rollout:
     @torch.no_grad()
     def reset(self, info: dict) -> torch.Tensor:
         """Encode the initial observation window and return the embedding."""
+        if "past_actions" in info:
+            info = {**info, "action": info["past_actions"]}
         out = self.model.encode(info)
         self.emb_history = out["emb"]
         self.act_history = out.get("act_emb")
@@ -72,10 +84,13 @@ class Rollout:
         if self.emb_history is None:
             raise RuntimeError("call reset(info) before step()")
         act_emb = self.model.action_encoder(action.unsqueeze(1))
-        self.act_history = torch.cat([self.act_history, act_emb], dim=1) if self.act_history is not None else act_emb
+        self.act_history = (
+            torch.cat([self.act_history, act_emb], dim=1) if self.act_history is not None else act_emb
+        )
 
-        ctx_emb = self.emb_history[:, -self.history_size :]
-        ctx_act = self.act_history[:, -self.history_size :]
+        length = min(self.history_size, self.emb_history.size(1), self.act_history.size(1))
+        ctx_emb = self.emb_history[:, -length:]
+        ctx_act = self.act_history[:, -length:]
         pred = self.model.predict(ctx_emb, ctx_act)[:, -1:]
         self.emb_history = torch.cat([self.emb_history, pred], dim=1)
         return pred.squeeze(1)

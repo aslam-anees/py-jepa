@@ -8,7 +8,6 @@ which is more ergonomic for the JEPA training loop.
 from __future__ import annotations
 
 import math
-from typing import Optional
 
 import torch
 
@@ -39,8 +38,10 @@ class WarmupCosineSchedule:
             progress = self._step / self.warmup_steps
             new_lr = self.start_lr + progress * (self.ref_lr - self.start_lr)
         else:
-            progress = min(1.,(self._step - self.warmup_steps) / self.T_max)
-            new_lr = self.final_lr + (self.ref_lr - self.final_lr) * 0.5 * (1.0 + math.cos(math.pi * progress))
+            progress = min(1.0, (self._step - self.warmup_steps) / self.T_max)
+            new_lr = self.final_lr + (self.ref_lr - self.final_lr) * 0.5 * (
+                1.0 + math.cos(math.pi * progress)
+            )
             new_lr = max(self.final_lr, new_lr)
         for group in self.optimizer.param_groups:
             group["lr"] = new_lr
@@ -71,7 +72,7 @@ class CosineWDSchedule:
 
     def step(self) -> float:
         self._step += 1
-        progress = min(1.,self._step / self.T_max)
+        progress = min(1.0, self._step / self.T_max)
         new_wd = self.final_wd + (self.ref_wd - self.final_wd) * 0.5 * (1.0 + math.cos(math.pi * progress))
         if self.final_wd <= self.ref_wd:
             new_wd = max(self.final_wd, new_wd)

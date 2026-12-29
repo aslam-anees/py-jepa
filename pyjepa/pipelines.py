@@ -21,9 +21,9 @@ handling — so the user does none of it.
 """
 
 from __future__ import annotations
+
 from contextlib import contextmanager
 from pathlib import Path
-
 from typing import Any, Optional, Union
 
 import torch
@@ -50,36 +50,41 @@ class Pipeline:
     ) -> None:
         self.device = get_device(device) if isinstance(device, (str, type(None))) else device
         self.dtype = dtype or torch.float32
-        self.preprocessor=preprocessor
-        param=next(model.parameters(),None)
-        if param is not None and (param.device!=self.device or param.dtype!=self.dtype):
+        self.preprocessor = preprocessor
+        param = next(model.parameters(), None)
+        if param is not None and (param.device != self.device or param.dtype != self.dtype):
             from copy import deepcopy
-            model=deepcopy(model).to(device=self.device,dtype=self.dtype)
-        self.model=model
+
+            model = deepcopy(model).to(device=self.device, dtype=self.dtype)
+        self.model = model
 
     @contextmanager
     def _inference(self):
-        modes={m:m.training for m in self.model.modules()}
+        modes = {m: m.training for m in self.model.modules()}
         try:
             yield self.model.eval()
         finally:
-            for m,mode in modes.items(): m.training=mode
+            for m, mode in modes.items():
+                m.training = mode
 
-    def _images(self,x):
-        from .data.transforms import IMAGENET_MEAN,IMAGENET_STD,pixel_float
-        config=self.preprocessor
-        if config is None and x.dtype!=torch.uint8:
-            return x.to(device=self.device,dtype=self.dtype)
-        config=config or {}
-        size=config.get("size",getattr(getattr(self.model,"backbone",self.model),"input_size",None))
-        x=pixel_float(x)
+    def _images(self, x):
+        from .data.transforms import IMAGENET_MEAN, IMAGENET_STD, pixel_float
+
+        config = self.preprocessor
+        if config is None and x.dtype != torch.uint8:
+            return x.to(device=self.device, dtype=self.dtype)
+        config = config or {}
+        size = config.get("size", getattr(getattr(self.model, "backbone", self.model), "input_size", None))
+        x = pixel_float(x)
         if size:
-            x=torch.nn.functional.interpolate(x,size=size,mode="bilinear",align_corners=False,antialias=True)
-        if config.get("normalize",True):
-            mean=x.new_tensor(config.get("mean",IMAGENET_MEAN)).view(1,-1,1,1)
-            std=x.new_tensor(config.get("std",IMAGENET_STD)).view(1,-1,1,1)
-            x=(x-mean)/std
-        return x.to(device=self.device,dtype=self.dtype)
+            x = torch.nn.functional.interpolate(
+                x, size=size, mode="bilinear", align_corners=False, antialias=True
+            )
+        if config.get("normalize", True):
+            mean = x.new_tensor(config.get("mean", IMAGENET_MEAN)).view(1, -1, 1, 1)
+            std = x.new_tensor(config.get("std", IMAGENET_STD)).view(1, -1, 1, 1)
+            x = (x - mean) / std
+        return x.to(device=self.device, dtype=self.dtype)
 
     def preprocess(self, inputs: Any) -> torch.Tensor:
         """Default: assume the user gave us a tensor or list/numpy array."""
@@ -119,9 +124,10 @@ class FeatureExtractionPipeline(Pipeline):
 
     def preprocess(self, inputs: Any) -> torch.Tensor:
         x = inputs
-        if hasattr(x,"convert"):
+        if hasattr(x, "convert"):
             import numpy as np
-            x=np.array(x.convert("RGB"))
+
+            x = np.array(x.convert("RGB"))
         if not isinstance(x, torch.Tensor):
             x = torch.as_tensor(x)
             if x.ndim == 3 and x.shape[-1] in (1, 3):
@@ -168,7 +174,7 @@ class VideoEmbeddingPipeline(Pipeline):
         if x.ndim == 4:  # (T, C, H, W)
             x = x.unsqueeze(0)
         # (B, T, C, H, W) → (B, C, T, H, W)
-        return self._images(x.flatten(0,1)).unflatten(0,x.shape[:2]).transpose(1,2)
+        return self._images(x.flatten(0, 1)).unflatten(0, x.shape[:2]).transpose(1, 2)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         feats = self.model(x)
@@ -263,14 +269,14 @@ def pipeline(
     if model is None:
         raise ValueError("pipeline() requires a model name or instance")
 
-    if isinstance(model,(str,Path)):
+    if isinstance(model, (str, Path)):
         from .hub import from_pretrained
 
         model_obj = from_pretrained(model)
     else:
         model_obj = model
 
-    kwargs.setdefault("preprocessor",getattr(model_obj,"_pyjepa_preprocessor",None))
+    kwargs.setdefault("preprocessor", getattr(model_obj, "_pyjepa_preprocessor", None))
     if cls is not WorldModelRolloutPipeline and hasattr(model_obj, "encoder"):
         model_obj = getattr(model_obj, "encoder", model_obj)
     return cls(model_obj, device=device, dtype=dtype, **kwargs)

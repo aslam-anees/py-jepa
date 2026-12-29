@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Iterable, Optional
+from typing import Iterable, Optional
 
 import torch
 import torch.nn as nn
@@ -90,23 +90,23 @@ class Evaluator:
         """Train a linear classifier on frozen features. Returns top-1 accuracy."""
         t0 = time.time()
         train_x, train_y = self._embed(train_loader)
-        val_x,   val_y   = self._embed(val_loader)
+        val_x, val_y = self._embed(val_loader)
 
         in_dim = train_x.shape[1]
         head = nn.Linear(in_dim, num_classes).to(self.device)
-        opt  = torch.optim.AdamW(head.parameters(), lr=lr, weight_decay=weight_decay)
+        opt = torch.optim.AdamW(head.parameters(), lr=lr, weight_decay=weight_decay)
         loss_fn = nn.CrossEntropyLoss()
 
         train_x = train_x.to(self.device)
         train_y = train_y.long().to(self.device)
-        val_x   = val_x.to(self.device)
-        val_y   = val_y.long().to(self.device)
+        val_x = val_x.to(self.device)
+        val_y = val_y.long().to(self.device)
 
         for epoch in range(epochs):
             head.train()
             perm = torch.randperm(train_x.size(0))
             for i in range(0, train_x.size(0), batch_size):
-                idx = perm[i:i + batch_size]
+                idx = perm[i : i + batch_size]
                 logits = head(train_x[idx])
                 loss = loss_fn(logits, train_y[idx])
                 opt.zero_grad(set_to_none=True)
@@ -140,23 +140,23 @@ class Evaluator:
         """Weighted kNN classifier on frozen features (DINO protocol)."""
         t0 = time.time()
         train_x, train_y = self._embed(train_loader)
-        val_x,   val_y   = self._embed(val_loader)
+        val_x, val_y = self._embed(val_loader)
 
         # L2-normalize
         train_x = F.normalize(train_x, dim=1)
-        val_x   = F.normalize(val_x, dim=1)
+        val_x = F.normalize(val_x, dim=1)
 
-        if min(k,chunk_size,temperature)<=0 or len(train_y)!=len(train_x) or len(val_y)!=len(val_x):
+        if min(k, chunk_size, temperature) <= 0 or len(train_y) != len(train_x) or len(val_y) != len(val_x):
             raise ValueError("kNN requires labeled samples and positive k, chunk_size and temperature")
-        k=min(k,len(train_x))
-        num_classes=int(train_y.max())+1
-        predictions=[]
+        k = min(k, len(train_x))
+        num_classes = int(train_y.max()) + 1
+        predictions = []
         for query in val_x.split(chunk_size):
-            scores,indices=(query@train_x.T).topk(k,dim=1)
-            votes=scores.new_zeros(len(query),num_classes)
-            votes.scatter_add_(1,train_y[indices].long(),(scores/temperature).softmax(1))
+            scores, indices = (query @ train_x.T).topk(k, dim=1)
+            votes = scores.new_zeros(len(query), num_classes)
+            votes.scatter_add_(1, train_y[indices].long(), (scores / temperature).softmax(1))
             predictions.append(votes.argmax(1))
-        pred=torch.cat(predictions)
+        pred = torch.cat(predictions)
         top1 = (pred == val_y).float().mean().item()
 
         elapsed = time.time() - t0
@@ -176,11 +176,11 @@ class Evaluator:
         feats = F.normalize(feats, dim=1)
         sim = feats @ feats.T
         sim.fill_diagonal_(-1.0)
-        topk = sim.topk(min(10,len(sim)-1), dim=1).indices
+        topk = sim.topk(min(10, len(sim) - 1), dim=1).indices
         topk_labels = labels[topk]
         true = labels.unsqueeze(1)
-        r1  = (topk_labels[:, :1]  == true).any(dim=1).float().mean().item()
-        r5  = (topk_labels[:, :5]  == true).any(dim=1).float().mean().item()
+        r1 = (topk_labels[:, :1] == true).any(dim=1).float().mean().item()
+        r5 = (topk_labels[:, :5] == true).any(dim=1).float().mean().item()
         r10 = (topk_labels[:, :10] == true).any(dim=1).float().mean().item()
         return EvalResult(
             metric="retrieval_R@1",

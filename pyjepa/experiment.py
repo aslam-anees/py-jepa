@@ -9,9 +9,8 @@ import torch
 from torch.utils.data import DataLoader
 
 from .inference import Encoder
-from .masks import RandomPatchMaskCollator
-from .models import available_encoders,available_jepas, create_jepa
-from .training import IJEPAConfig, IJEPATrainer, ObjectiveTrainer, TrainConfig
+from .models import available_encoders, available_jepas, create_jepa
+from .training import TrainConfig
 
 
 def _check(value, choices):
@@ -45,19 +44,30 @@ class Experiment:
         num_proj: int = 256,
         **extra,
     ):
-        _check(kind,available_jepas())
+        _check(kind, available_jepas())
         self.kind = kind
-        if kind not in ("ijepa","vjepa","temporal","lejepa","lewm"):
-            self.config=dict(kind=kind,encoder=encoder,img_size=img_size,patch_size=patch_size,
-                num_frames=num_frames,tubelet_size=tubelet_size,pred_depth=pred_depth,
-                pred_embed_dim=pred_embed_dim,encoder_kwargs=encoder_kwargs,predictor_kwargs=predictor_kwargs,**extra)
-            self.model=create_jepa(kind,**{k:v for k,v in self.config.items() if k!="kind"})
-            self.shape=getattr(self.model,"input_shape",None)
+        if kind not in ("ijepa", "vjepa", "temporal", "lejepa", "lewm"):
+            self.config = dict(
+                kind=kind,
+                encoder=encoder,
+                img_size=img_size,
+                patch_size=patch_size,
+                num_frames=num_frames,
+                tubelet_size=tubelet_size,
+                pred_depth=pred_depth,
+                pred_embed_dim=pred_embed_dim,
+                encoder_kwargs=encoder_kwargs,
+                predictor_kwargs=predictor_kwargs,
+                **extra,
+            )
+            self.model = create_jepa(kind, **{k: v for k, v in self.config.items() if k != "kind"})
+            self.shape = getattr(self.model, "input_shape", None)
             return
         if kind == "temporal":
             self.shape = (None, channels)
             options = dict(
-                channels=channels,**extra,
+                channels=channels,
+                **extra,
                 hidden_dim=hidden_dim,
                 horizon=horizon,
                 sigreg_weight=sigreg_weight,
@@ -85,7 +95,7 @@ class Experiment:
             pred_depth=pred_depth,
             pred_embed_dim=pred_embed_dim,
         )
-        self.config.update(encoder_kwargs=encoder_kwargs, predictor_kwargs=predictor_kwargs,**extra)
+        self.config.update(encoder_kwargs=encoder_kwargs, predictor_kwargs=predictor_kwargs, **extra)
         if kind == "lejepa":
             self.config.update(projection_dim=projection_dim, sigreg_weight=sigreg_weight, num_proj=num_proj)
         c = (encoder_kwargs or {}).get("in_chans", 3)
@@ -136,7 +146,7 @@ class Experiment:
 
     def fit(
         self,
-        x: torch.Tensor,
+        x,
         *,
         epochs: int = 1,
         batch_size: int = 8,
@@ -155,70 +165,118 @@ class Experiment:
         on_step=None,
         on_epoch_end=None,
         collate_fn=None,
-        validation_data=None,callbacks=(),accumulate_steps=1,schedule_epochs=None,
-        monitor=None,mode="min",optimizer=None,objective=None,log_every=20,
+        validation_data=None,
+        callbacks=(),
+        accumulate_steps=1,
+        schedule_epochs=None,
+        monitor=None,
+        mode="min",
+        optimizer=None,
+        objective=None,
+        log_every=20,
     ):
         """Train on tensors, a directory, Dataset or DataLoader."""
         from .training.unified import Trainer
-        cfg=TrainConfig(output_dir=output_dir,device=device,epochs=epochs,amp_dtype=amp_dtype,
-            grad_clip=grad_clip,resume=resume,debug=debug,seed=seed,progress=progress,
-            save_every_epochs=save_every_epochs,accumulate_steps=accumulate_steps,
-            schedule_epochs=schedule_epochs,monitor=monitor,mode=mode,log_every=log_every)
-        trainer=Trainer(self,cfg,callbacks=callbacks,lr=lr,weight_decay=weight_decay,
-                    mask_ratio=mask_ratio,optimizer=optimizer,objective=objective)
-        return trainer.fit(x,validation_data,batch_size=batch_size,collate_fn=collate_fn,
-                           on_step=on_step,on_epoch_end=on_epoch_end)
+
+        cfg = TrainConfig(
+            output_dir=output_dir,
+            device=device,
+            epochs=epochs,
+            amp_dtype=amp_dtype,
+            grad_clip=grad_clip,
+            resume=resume,
+            debug=debug,
+            seed=seed,
+            progress=progress,
+            save_every_epochs=save_every_epochs,
+            accumulate_steps=accumulate_steps,
+            schedule_epochs=schedule_epochs,
+            monitor=monitor,
+            mode=mode,
+            log_every=log_every,
+        )
+        trainer = Trainer(
+            self,
+            cfg,
+            callbacks=callbacks,
+            lr=lr,
+            weight_decay=weight_decay,
+            mask_ratio=mask_ratio,
+            optimizer=optimizer,
+            objective=objective,
+        )
+        return trainer.fit(
+            x,
+            validation_data,
+            batch_size=batch_size,
+            collate_fn=collate_fn,
+            on_step=on_step,
+            on_epoch_end=on_epoch_end,
+        )
 
     def get_config(self):
         from copy import deepcopy
+
         return deepcopy(self.config)
 
-    def training_step(self,batch):
+    def training_step(self, batch):
         from .models.contract import StepOutput
-        step=getattr(self.model,"training_step",self.model)
+
+        step = getattr(self.model, "training_step", self.model)
         return StepOutput(step(batch))
 
     @torch.no_grad()
-    def evaluate(self,data,*,batch_size=8):
-        from .training.unified import make_loader
+    def evaluate(self, data, *, batch_size=8):
         from .device import to_device
-        modes={m:m.training for m in self.model.modules()}
+        from .training.unified import make_loader
+
+        modes = {m: m.training for m in self.model.modules()}
         try:
             self.model.eval()
-            total={}
-            count=0
-            for batch in make_loader(self,data,batch_size,False):
-                out=self.training_step(to_device(batch,next(self.model.parameters()).device))
-                for k,v in out.items():total[k]=total.get(k,0)+v
-                count+=1
-            if not count:raise ValueError("No evaluation batches")
-            return {k:float(v/count) for k,v in total.items()}
+            total = {}
+            count = 0
+            for batch in make_loader(self, data, batch_size, False):
+                out = self.training_step(to_device(batch, next(self.model.parameters()).device))
+                for k, v in out.items():
+                    total[k] = total.get(k, 0) + v
+                count += 1
+            if not count:
+                raise ValueError("No evaluation batches")
+            return {k: float(v / count) for k, v in total.items()}
         finally:
-            for module,mode in modes.items():module.training=mode
+            for module, mode in modes.items():
+                module.training = mode
 
     @torch.no_grad()
-    def encode(self,data,*,batch_size=8,**kwargs):
-        from .training.unified import dataset
+    def encode(self, data, *, batch_size=8, **kwargs):
         from .training.ijepa import _extract_pixels
-        if torch.is_tensor(data) and self.kind in ("ijepa","vjepa","temporal","lejepa"):
-            return self.predict(data,batch_size=batch_size,**kwargs)
-        modes={m:m.training for m in self.model.modules()}
+        from .training.unified import dataset
+
+        if torch.is_tensor(data) and self.kind in ("ijepa", "vjepa", "temporal", "lejepa"):
+            return self.predict(data, batch_size=batch_size, **kwargs)
+        modes = {m: m.training for m in self.model.modules()}
         try:
             self.model.eval()
-            loader=data if isinstance(data,DataLoader) else DataLoader(dataset(self,data),batch_size=batch_size)
-            result=[]
+            loader = (
+                data
+                if isinstance(data, DataLoader)
+                else DataLoader(dataset(self, data), batch_size=batch_size)
+            )
+            result = []
             for batch in loader:
-                x=_extract_pixels(batch)
-                if self.kind=="lejepa" and x.ndim==5:x=x[:,0]
-                if self.kind in ("ijepa","vjepa","temporal","lejepa"):
-                    y=self.predict(x,batch_size=batch_size,**kwargs)
+                x = _extract_pixels(batch)
+                if self.kind == "lejepa" and x.ndim == 5:
+                    x = x[:, 0]
+                if self.kind in ("ijepa", "vjepa", "temporal", "lejepa"):
+                    y = self.predict(x, batch_size=batch_size, **kwargs)
                 else:
-                    encode=getattr(self.model,"encode",None) or self.model.encoder
-                    y=encode(x.to(next(self.model.parameters()).device))
+                    encode = getattr(self.model, "encode", None) or self.model.encoder
+                    y = encode(x.to(next(self.model.parameters()).device))
                 result.append(y.cpu())
             return torch.cat(result)
         finally:
-            for module,mode in modes.items():module.training=mode
+            for module, mode in modes.items():
+                module.training = mode
 
     def predict(
         self,
@@ -229,7 +287,8 @@ class Experiment:
         normalize: bool = False,
     ) -> torch.Tensor:
         """Return ordered CPU embeddings, optionally L2-normalized after pooling."""
-        if self.kind not in ("ijepa","vjepa","lejepa","temporal"):return self.encode(x,batch_size=batch_size)
+        if self.kind not in ("ijepa", "vjepa", "lejepa", "temporal"):
+            return self.encode(x, batch_size=batch_size)
         self._validate(x, batch_size)
         _check(pooling, ["mean", "max", "none"])
         if normalize and pooling == "none":

@@ -17,11 +17,11 @@ import copy
 from typing import Optional, Tuple
 
 import torch
-from .contract import JointModel, StepOutput
 import torch.nn as nn
 import torch.nn.functional as F
 
 from ..utils.tensors import apply_masks
+from .contract import JointModel, StepOutput
 
 
 class IJEPA(JointModel):
@@ -42,17 +42,24 @@ class IJEPA(JointModel):
         for p in self.target_encoder.parameters():
             p.requires_grad = False
 
-    def prepare_batch(self,batch,ratio=.6):
+    def prepare_batch(self, batch, ratio=0.6):
         from .contract import masked_batch
-        enc=getattr(self.encoder,"backbone",self.encoder)
-        grid=dict(crop_size=enc.input_size,patch_size=enc.patch_size,num_frames=enc.num_frames,tubelet_size=enc.tubelet_size)
-        return masked_batch(batch,grid,ratio)
 
-    def training_step(self,batch):
-        from ..training.ijepa import _extract_pixels
+        enc = getattr(self.encoder, "backbone", self.encoder)
+        grid = dict(
+            crop_size=enc.input_size,
+            patch_size=enc.patch_size,
+            num_frames=enc.num_frames,
+            tubelet_size=enc.tubelet_size,
+        )
+        return masked_batch(batch, grid, ratio)
+
+    def training_step(self, batch):
         from ..losses import JEPALoss
-        data,enc,pred=self.prepare_batch(batch)
-        return StepOutput(JEPALoss()(*self(_extract_pixels(data),enc,pred)))
+        from ..training.ijepa import _extract_pixels
+
+        data, enc, pred = self.prepare_batch(batch)
+        return StepOutput(JEPALoss()(*self(_extract_pixels(data), enc, pred)))
 
     def train(self, mode=True):
         super().train(mode)
@@ -82,17 +89,17 @@ class IJEPA(JointModel):
         masks_pred,
     ) -> Tuple[list[torch.Tensor], list[torch.Tensor]]:
         """Returns ``(predictions, targets)``, each a list of ``[B, K, D]``."""
-        if isinstance(masks_enc,list) and len(masks_enc)>1:
+        if isinstance(masks_enc, list) and len(masks_enc) > 1:
             # Different mask groups may retain different numbers of tokens.
-            h = self.encode_target(x,masks_pred)
-            cache={}
-            outputs=[]
-            for i,(mask,target) in enumerate(zip(masks_enc,masks_pred)):
+            h = self.encode_target(x, masks_pred)
+            cache = {}
+            outputs = []
+            for i, (mask, target) in enumerate(zip(masks_enc, masks_pred)):
                 if id(mask) not in cache:
-                    cache[id(mask)] = self.encode_context(x,[mask])
-                predictor=getattr(self.predictor,"backbone",self.predictor)
-                outputs.append(predictor(cache[id(mask)],h[i],[mask],[target],mask_index=i))
-            return outputs,h
+                    cache[id(mask)] = self.encode_context(x, [mask])
+                predictor = getattr(self.predictor, "backbone", self.predictor)
+                outputs.append(predictor(cache[id(mask)], h[i], [mask], [target], mask_index=i))
+            return outputs, h
         h = self.encode_target(x, masks_pred)
         z = self.encode_context(x, masks_enc)
         z = self.predictor(z, h, masks_enc, masks_pred)

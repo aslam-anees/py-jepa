@@ -18,37 +18,43 @@ def init_distributed(backend: Optional[str] = None) -> Tuple[int, int]:
     / WORLD_SIZE / MASTER_ADDR / MASTER_PORT.
     """
     from ..distributed import init
-    if int(os.environ.get("WORLD_SIZE","1"))>1:
+
+    if int(os.environ.get("WORLD_SIZE", "1")) > 1:
         init(backend)
-    return get_world_size(),get_rank()
+    return get_world_size(), get_rank()
 
 
 def is_distributed():
     from ..distributed import is_initialized
+
     return is_initialized()
 
 
 def get_world_size():
     from ..distributed import world_size
+
     return world_size()
 
 
 def get_rank():
     from ..distributed import rank
+
     return rank()
 
 
 def get_local_rank():
     from ..distributed import local_rank
+
     return local_rank()
 
 
 def is_main_process():
-    return get_rank()==0
+    return get_rank() == 0
 
 
 def barrier():
     from ..distributed import barrier as wait
+
     wait()
 
 

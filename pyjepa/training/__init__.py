@@ -7,17 +7,21 @@ who want a custom loop can ignore engines entirely and call the underlying
 """
 
 from .base import BaseTrainer, TrainConfig, TrainState
+from .callbacks import Callback, Checkpoint, CollapseMonitor, EarlyStopping, RunLogger
 from .finetune import FinetuneConfig, LinearProbeTrainer, finetune_classifier
 from .ijepa import IJEPAConfig, IJEPATrainer, train_ijepa
 from .lewm import LeWMConfig, LeWMTrainer, train_lewm
+from .regularized import ObjectiveTrainer
+from .unified import Trainer
 from .vjepa import VJEPAConfig, VJEPATrainer, train_vjepa
 
-from .regularized import ObjectiveTrainer
-
-from .unified import Trainer
-from .callbacks import Callback, Checkpoint, EarlyStopping, RunLogger
-
-__all__ = ["Trainer","Callback","Checkpoint","EarlyStopping","RunLogger",
+__all__ = [
+    "CollapseMonitor",
+    "Trainer",
+    "Callback",
+    "Checkpoint",
+    "EarlyStopping",
+    "RunLogger",
     "ObjectiveTrainer",
     "BaseTrainer",
     "FinetuneConfig",

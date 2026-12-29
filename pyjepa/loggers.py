@@ -22,10 +22,11 @@ from typing import Any, Optional
 
 class _BaseLogger:
     """Common no-op base. Subclasses override."""
-    def _warn(self,error):
-        if not getattr(self,"_warned",False):
-            warnings.warn(f"{type(self).__name__} failed: {error}",RuntimeWarning,stacklevel=3)
-            self._warned=True
+
+    def _warn(self, error):
+        if not getattr(self, "_warned", False):
+            warnings.warn(f"{type(self).__name__} failed: {error}", RuntimeWarning, stacklevel=3)
+            self._warned = True
 
     def log(self, metrics: dict, step: Optional[int] = None) -> None: ...
     def log_hparams(self, params: dict) -> None: ...
@@ -35,6 +36,7 @@ class _BaseLogger:
 # ---------------------------------------------------------------------------
 # CSV logger (zero dependencies)
 # ---------------------------------------------------------------------------
+
 
 class CSVLogger(_BaseLogger):
     """Append-only CSV of metrics. Always available."""
@@ -58,8 +60,9 @@ class CSVLogger(_BaseLogger):
     def log(self, metrics: dict, step: Optional[int] = None) -> None:
         self._ensure_writer(metrics)
         row = {"step": step or 0}
-        row.update({k: float(v) if isinstance(v, (int, float)) else v
-                    for k, v in metrics.items() if k in self._keys})
+        row.update(
+            {k: float(v) if isinstance(v, (int, float)) else v for k, v in metrics.items() if k in self._keys}
+        )
         self._writer.writerow(row)
         self._fh.flush()
 
@@ -71,6 +74,7 @@ class CSVLogger(_BaseLogger):
 # ---------------------------------------------------------------------------
 # WandB
 # ---------------------------------------------------------------------------
+
 
 class WandBLogger(_BaseLogger):
     """Weights & Biases integration. Requires ``pip install wandb``."""
@@ -88,6 +92,7 @@ class WandBLogger(_BaseLogger):
         except ImportError as e:
             raise ImportError("Install wandb: pip install wandb") from e
         import wandb
+
         self.wandb = wandb
         self.run = wandb.init(
             project=project,
@@ -111,6 +116,7 @@ class WandBLogger(_BaseLogger):
 # Tensorboard
 # ---------------------------------------------------------------------------
 
+
 class TensorboardLogger(_BaseLogger):
     """TensorBoard integration. Requires ``pip install tensorboard``."""
 
@@ -118,9 +124,7 @@ class TensorboardLogger(_BaseLogger):
         try:
             from torch.utils.tensorboard import SummaryWriter
         except ImportError as e:
-            raise ImportError(
-                "Install tensorboard: pip install tensorboard"
-            ) from e
+            raise ImportError("Install tensorboard: pip install tensorboard") from e
         self.writer = SummaryWriter(str(log_dir))
 
     def log(self, metrics: dict, step: Optional[int] = None) -> None:
@@ -143,6 +147,7 @@ class TensorboardLogger(_BaseLogger):
 # ---------------------------------------------------------------------------
 # MLflow
 # ---------------------------------------------------------------------------
+
 
 class MLflowLogger(_BaseLogger):
     """MLflow integration. Requires ``pip install mlflow``."""
@@ -174,6 +179,7 @@ class MLflowLogger(_BaseLogger):
 # ---------------------------------------------------------------------------
 # Multi-logger fan-out
 # ---------------------------------------------------------------------------
+
 
 class MultiLogger(_BaseLogger):
     """Fan-out logger that forwards to several backends at once."""

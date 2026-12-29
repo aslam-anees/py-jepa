@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import torch
-import torch.nn as nn
 
 from .policy import PlanConfig
 from .solver import solve
@@ -18,7 +16,7 @@ from .solver import solve
 @dataclass
 class CEMConfig(PlanConfig):
     return_mean: bool = False
-    momentum: float = 0.0          # interpolate (1-m)*new + m*old between iters
+    momentum: float = 0.0  # interpolate (1-m)*new + m*old between iters
 
 
 class CEMPlanner:
@@ -40,5 +38,5 @@ class CEMPlanner:
             config = cfg
         self.cfg = config
 
-    def __call__(self,model,info,action_init=None):
-        return solve(self.cfg,model,info,action_init,"cem")
+    def __call__(self, model, info, action_init=None):
+        return solve(self.cfg, model, info, action_init, "cem")

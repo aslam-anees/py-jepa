@@ -7,6 +7,8 @@ python -m pip install -U pyjepa
 pyjepa debug ijepa
 ```
 
+[0.5.0 guide and compatibility notes](https://github.com/aslam-anees/py-jepa/blob/src/docs/0.5.md) · [Verify CUDA in Colab](https://colab.research.google.com/github/aslam-anees/py-jepa/blob/src/examples/colab_cuda.ipynb)
+
 ## Train from a tensor
 
 This small CPU example exercises training, inference and export. Replace the random input with normalized images for real training.
@@ -61,6 +63,20 @@ with torch.no_grad():
 
 TemporalJEPA is a compact recurrent design inspired by [forward prediction in time-series JEPA](https://arxiv.org/abs/2606.07031). A causal GRU encodes the prefix. Each training target comes from one held-out observation. Forecasts are embeddings. Fit a supervised readout to obtain values in the original units. Split by time before making windows to avoid leakage. Both SIGReg models need at least two samples per training batch.
 
+### Train from a folder
+
+Install `pyjepa[vision]` and point the model at your images. The original trainers and Experiment remain available.
+
+```python
+import pyjepa as pj
+run = pj.JEPA("ijepa", encoder="vit_small")
+run.fit("images/train", epochs=10, callbacks=[pj.CollapseMonitor()], output_dir="runs/photos")
+print(run.evaluate("images/val"))
+features = run.encode("images/val")
+```
+
+Run `pyjepa doctor ijepa` for a short training check. Use `pj.Trainer(run, epochs=10).fit(train_loader, val_loader)` with existing loaders or call `run.training_step(batch).loss.backward()` in a PyTorch loop.
+
 ### Customize and debug
 
 - Use `run.model` directly, set `encoder_kwargs` and `predictor_kwargs`, or pass a mask collator to `fit(collate_fn=...)`. Save serializable options and register custom factories before loading.
@@ -100,7 +116,7 @@ TemporalJEPA is a compact recurrent design inspired by [forward prediction in ti
 |-------|-------|----------|
 | **I-JEPA** | Assran et al., CVPR 2023 | Predict representations of masked image regions in latent space (not pixel space). An EMA target encoder prevents collapse. |
 | **V-JEPA** | Bardes et al., arXiv 2024 | Extends I-JEPA to video with 3-D spatiotemporal masking (tube + multi-block). |
-| **LeWM** | Maes, Le Lidec et al., arXiv 2026 | End-to-end JEPA world model trained from raw pixels with just two losses: prediction MSE and SIGReg. No EMA encoder. ~15 M parameters. Trains on a single GPU in hours. |
+| **LeWM** | Maes, Le Lidec et al., arXiv 2026 | End-to-end JEPA world model trained from raw pixels with just two losses: prediction MSE and SIGReg. No EMA encoder. |
 
 All three share the same `VisionTransformer` encoder backbone, the same optimizer and scheduler utilities, and a common checkpoint format. You can pre-train with I-JEPA, finetune a classifier head, and then adapt the encoder into a LeWM world model — with no code changes beyond swapping the training wrapper.
 

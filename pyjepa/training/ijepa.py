@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
 import torch
-import torch.nn as nn
 
 from ..losses.jepa import JEPALoss
 from ..models.ijepa import IJEPA
@@ -57,8 +56,8 @@ class IJEPATrainer(BaseTrainer):
     ) -> None:
         super().__init__(model, train_config)
         self.ijepa_config = ijepa_config
-        self.iterations_per_epoch=iterations_per_epoch or ijepa_config.iterations_per_epoch
-        ipe=self.iterations_per_epoch or 1
+        self.iterations_per_epoch = iterations_per_epoch or ijepa_config.iterations_per_epoch
+        ipe = self.iterations_per_epoch or 1
         total_steps = int(ipe * train_config.epochs * ijepa_config.ipe_scale)
 
         self.optimizer = build_optimizer(
@@ -84,20 +83,25 @@ class IJEPATrainer(BaseTrainer):
         self.ema = EMA(
             online=model.encoder,
             target=model.target_encoder,
-            momentum_schedule=LinearSchedule(ijepa_config.momentum_start, ijepa_config.momentum_end, total_steps),
+            momentum_schedule=LinearSchedule(
+                ijepa_config.momentum_start, ijepa_config.momentum_end, total_steps
+            ),
         )
         self.loss_fn = JEPALoss(loss_exp=ijepa_config.loss_exp, reg_coeff=ijepa_config.reg_coeff)
 
     def val_step(self, batch):
-        data, masks_enc, masks_pred = _unpack(batch) if isinstance(batch,(tuple,list)) and len(batch)==3 else self.model.prepare_batch(batch,getattr(self,"mask_ratio",.6))
+        data, masks_enc, masks_pred = (
+            _unpack(batch)
+            if isinstance(batch, (tuple, list)) and len(batch) == 3
+            else self.model.prepare_batch(batch, getattr(self, "mask_ratio", 0.6))
+        )
         return self.loss_fn(*self.model(_extract_pixels(data), masks_enc, masks_pred))
+
 
 def _unpack(batch: Any) -> Tuple[Any, Any, Any]:
     if isinstance(batch, (tuple, list)) and len(batch) == 3:
         return batch[0], batch[1], batch[2]
-    raise ValueError(
-        "I-JEPA expects a 3-tuple (data, masks_enc, masks_pred) from the mask collator"
-    )
+    raise ValueError("I-JEPA expects a 3-tuple (data, masks_enc, masks_pred) from the mask collator")
 
 
 def _extract_pixels(data: Any) -> torch.Tensor:

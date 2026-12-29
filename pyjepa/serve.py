@@ -38,7 +38,9 @@ def _require_fastapi():
         ) from e
 
 
-def build_app(model_id: str, device: Optional[str] = None, pool: str = "mean",max_bytes: int=8*1024*1024):
+def build_app(
+    model_id: str, device: Optional[str] = None, pool: str = "mean", max_bytes: int = 8 * 1024 * 1024
+):
     """Build a FastAPI app serving the given hub model id."""
     FastAPI, HTTPException, BaseModel, _ = _require_fastapi()
 
@@ -64,13 +66,13 @@ def build_app(model_id: str, device: Optional[str] = None, pool: str = "mean",ma
     from starlette.responses import JSONResponse
 
     @app.middleware("http")
-    async def limit_size(request,call_next):
-        if request.method=="POST":
-            length=request.headers.get("content-length")
+    async def limit_size(request, call_next):
+        if request.method == "POST":
+            length = request.headers.get("content-length")
             if not length or not length.isdigit():
-                return JSONResponse({"detail":"Content-Length required"},status_code=411)
-            if int(length)>max_bytes:
-                return JSONResponse({"detail":"Input exceeds request size limit"},status_code=413)
+                return JSONResponse({"detail": "Content-Length required"}, status_code=411)
+            if int(length) > max_bytes:
+                return JSONResponse({"detail": "Input exceeds request size limit"}, status_code=413)
         return await call_next(request)
 
     Image = List[List[List[float]]]

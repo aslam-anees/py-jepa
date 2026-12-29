@@ -13,14 +13,13 @@ Both return a CPU-only INT8 model. For CUDA quantization, see ``bitsandbytes`` o
 """
 
 from __future__ import annotations
-from copy import deepcopy
 
+from copy import deepcopy
 from typing import Iterable, Optional
 
 import torch
 import torch.nn as nn
 
-from .device.backend import get_device
 from .utils.logging import get_logger
 
 logger = get_logger()
@@ -46,9 +45,7 @@ def dynamic_quantize(
     layers = set(layers)
     model = deepcopy(model).eval().cpu()
     qmodel = torch.ao.quantization.quantize_dynamic(model, layers, dtype=dtype)
-    logger.info(
-        f"dynamic quantization complete: {sum(1 for _ in qmodel.modules())} modules"
-    )
+    logger.info(f"dynamic quantization complete: {sum(1 for _ in qmodel.modules())} modules")
     return qmodel
 
 
@@ -90,6 +87,7 @@ def static_quantize(
 def size_mb(model: nn.Module) -> float:
     """Return on-disk size in MB after a torch.save round-trip."""
     import io
+
     buf = io.BytesIO()
     torch.save(model.state_dict(), buf)
     return buf.getbuffer().nbytes / (1024 * 1024)
@@ -102,6 +100,6 @@ def compare_sizes(original: nn.Module, quantized: nn.Module) -> dict:
     return {
         "fp32_mb": round(o, 2),
         "int8_mb": round(q, 2),
-        "ratio":   round(o / q, 2) if q > 0 else None,
+        "ratio": round(o / q, 2) if q > 0 else None,
         "saved_mb": round(o - q, 2),
     }

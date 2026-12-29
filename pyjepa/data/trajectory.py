@@ -45,9 +45,9 @@ class TrajectoryDataset(Dataset):
             raise ValueError("episodes must be non-empty")
         self.episodes = list(episodes)
         self.window = window
-        if window<1 or frameskip<1 or action_mode not in ("stack","sum"):
+        if window < 1 or frameskip < 1 or action_mode not in ("stack", "sum"):
             raise ValueError("Use positive window, frameskip and action_mode stack or sum")
-        self.action_mode=action_mode
+        self.action_mode = action_mode
         self.frameskip = frameskip
         self.span = window * frameskip
         self.transform = transform
@@ -69,7 +69,7 @@ class TrajectoryDataset(Dataset):
         sample: dict[str, torch.Tensor] = {}
         for k in self.keys:
             arr = ep[k]
-            sample[k]=_slice(arr,k,start,self.span,self.frameskip,self.action_mode)
+            sample[k] = _slice(arr, k, start, self.span, self.frameskip, self.action_mode)
         if self.transform is not None:
             sample = self.transform(sample)
         return sample
@@ -102,9 +102,9 @@ class HDF5TrajectoryDataset(Dataset):
 
         self.path = Path(path)
         self.window = window
-        if window<1 or frameskip<1 or action_mode not in ("stack","sum"):
+        if window < 1 or frameskip < 1 or action_mode not in ("stack", "sum"):
             raise ValueError("Use positive window, frameskip and action_mode stack or sum")
-        self.action_mode=action_mode
+        self.action_mode = action_mode
         self.frameskip = frameskip
         self.span = window * frameskip
         self.transform = transform
@@ -113,16 +113,16 @@ class HDF5TrajectoryDataset(Dataset):
             self.column_names = list(f.keys())
             self.keys = list(keys) if keys is not None else list(self.column_names)
             self._cache: dict[str, np.ndarray] = {}
-            for k in set(keys_to_cache)|{"ep_idx","episode_idx"}:
+            for k in set(keys_to_cache) | {"ep_idx", "episode_idx"}:
                 if k in f:
                     self._cache[k] = f[k][:]
 
-        ids=self._cache.get("episode_idx",self._cache.get("ep_idx"))
+        ids = self._cache.get("episode_idx", self._cache.get("ep_idx"))
         if ids is None:
             raise ValueError("Expected episode_idx or ep_idx. Add a constant ID for a single episode.")
-        ids=ids.reshape(-1)
-        bounds=np.r_[0,np.flatnonzero(ids[1:]!=ids[:-1])+1,len(ids)]
-        self._valid_starts=[i for a,b in zip(bounds,bounds[1:]) for i in range(a,b-self.span+1)]
+        ids = ids.reshape(-1)
+        bounds = np.r_[0, np.flatnonzero(ids[1:] != ids[:-1]) + 1, len(ids)]
+        self._valid_starts = [i for a, b in zip(bounds, bounds[1:]) for i in range(a, b - self.span + 1)]
 
         self._h5: Optional["h5py.File"] = None
 
@@ -139,11 +139,10 @@ class HDF5TrajectoryDataset(Dataset):
 
     def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
         start = self._valid_starts[idx]
-        end = start + self.span
         sample: dict[str, torch.Tensor] = {}
         for k in self.keys:
-            arr=self._cache[k] if k in self._cache else self._file()[k]
-            sample[k]=_slice(arr,k,start,self.span,self.frameskip,self.action_mode)
+            arr = self._cache[k] if k in self._cache else self._file()[k]
+            sample[k] = _slice(arr, k, start, self.span, self.frameskip, self.action_mode)
         if self.transform is not None:
             sample = self.transform(sample)
         return sample
@@ -155,16 +154,17 @@ class HDF5TrajectoryDataset(Dataset):
         return self._file()[name][:]
 
     def __del__(self) -> None:
-        if getattr(self,"_h5",None) is not None:
+        if getattr(self, "_h5", None) is not None:
             try:
                 self._h5.close()
             except Exception:
                 pass
 
-def _slice(array,key,start,span,stride,mode):
-    actions=key in ("action","actions") and stride>1
-    data=array[start:start+span:1 if actions else stride]
+
+def _slice(array, key, start, span, stride, mode):
+    actions = key in ("action", "actions") and stride > 1
+    data = array[start : start + span : 1 if actions else stride]
     if actions:
-        data=data.reshape(span//stride,stride,-1)
-        data=data.sum(1) if mode=="sum" else data.reshape(span//stride,-1)
+        data = data.reshape(span // stride, stride, -1)
+        data = data.sum(1) if mode == "sum" else data.reshape(span // stride, -1)
     return torch.from_numpy(np.ascontiguousarray(data))

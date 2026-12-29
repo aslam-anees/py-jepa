@@ -23,13 +23,13 @@ from __future__ import annotations
 from typing import Optional
 
 import torch
-from .contract import JointModel, StepOutput
 import torch.nn as nn
 import torch.nn.functional as F
 from einops import rearrange
 
 from ..nn.transformer import AdaLNBlock, Transformer
 from .action_encoder import ActionEmbedder, MLPProjector
+from .contract import JointModel, StepOutput
 
 
 def _detach_clone(v):
@@ -141,11 +141,14 @@ class LeWM(JointModel):
             return out.mean(dim=1)
         return out
 
-    def training_step(self,batch):
-        from ..training.lewm import LeWMConfig,world_loss
+    def training_step(self, batch):
         from ..losses import SIGReg
-        cfg=LeWMConfig(history_size=self.history_size,num_preds=batch["pixels"].size(1)-self.history_size)
-        return StepOutput(world_loss(self,batch,cfg,SIGReg().to(batch["pixels"].device)))
+        from ..training.lewm import LeWMConfig, world_loss
+
+        cfg = LeWMConfig(
+            history_size=self.history_size, num_preds=batch["pixels"].size(1) - self.history_size
+        )
+        return StepOutput(world_loss(self, batch, cfg, SIGReg().to(batch["pixels"].device)))
 
     def encode(self, info: dict) -> dict:
         """Encode observations (and optionally actions) into embeddings.
@@ -157,9 +160,11 @@ class LeWM(JointModel):
             info["emb"]:    ``(B, T, D)``
             info["act_emb"]: ``(B, T, A_emb)`` if action present.
         """
-        if torch.is_tensor(info):return self.encode({"pixels":info})["emb"]
+        if torch.is_tensor(info):
+            return self.encode({"pixels": info})["emb"]
         from ..data.transforms import pixel_float
-        pixels=pixel_float(info["pixels"])
+
+        pixels = pixel_float(info["pixels"])
         # Auto-promote single-frame (B, C, H, W) to (B, 1, C, H, W) for goal encoding
         if pixels.ndim == 4:
             pixels = pixels.unsqueeze(1)
@@ -186,39 +191,41 @@ class LeWM(JointModel):
     @torch.no_grad()
     def encode_context(self, info):
         """Encode observations once. past_actions[:,i] moved frame i to i+1."""
-        pixels=info["pixels"]
-        tiled=pixels.ndim==6
-        if tiled: pixels=pixels[:,0]
-        z=self.encode({"pixels":pixels})["emb"]
-        past=info.get("past_actions",info.get("action"))
-        if past is not None and past.ndim==4: past=past[:,0]
-        if past is not None and past.shape[:2]!=(len(z),z.size(1)-1):
+        pixels = info["pixels"]
+        tiled = pixels.ndim == 6
+        if tiled:
+            pixels = pixels[:, 0]
+        z = self.encode({"pixels": pixels})["emb"]
+        past = info.get("past_actions", info.get("action"))
+        if past is not None and past.ndim == 4:
+            past = past[:, 0]
+        if past is not None and past.shape[:2] != (len(z), z.size(1) - 1):
             raise ValueError("past_actions must have shape (B, context_frames - 1, action_dim)")
-        result={"context_emb":z,"past_actions":past}
+        result = {"context_emb": z, "past_actions": past}
         if "goal" in info:
-            goal=info["goal"]
-            result["goal_emb"]=self.encode({"pixels":goal[:,0] if tiled else goal})["emb"]
+            goal = info["goal"]
+            result["goal_emb"] = self.encode({"pixels": goal[:, 0] if tiled else goal})["emb"]
         return result
 
     def rollout_latent(self, context, actions, history_size=None):
         """Return context followed by H predictions. Candidate zero starts now."""
-        z=context["context_emb"]
-        B,S,H,A=actions.shape
-        past=context.get("past_actions")
+        z = context["context_emb"]
+        B, S, H, A = actions.shape
+        past = context.get("past_actions")
         if past is None:
             # Without recorded transitions only the current state is known.
-            z=z[:,-1:]
+            z = z[:, -1:]
         else:
-            actions=torch.cat([past[:,None].expand(-1,S,-1,-1),actions],dim=2)
-        states=z[:,None].expand(-1,S,-1,-1).flatten(0,1)
-        controls=self.action_encoder(actions.flatten(0,1))
-        future=unroll(self,states,controls,history_size or self.history_size,H)
-        return torch.cat([states,future],1).reshape(B,S,-1,z.size(-1))
+            actions = torch.cat([past[:, None].expand(-1, S, -1, -1), actions], dim=2)
+        states = z[:, None].expand(-1, S, -1, -1).flatten(0, 1)
+        controls = self.action_encoder(actions.flatten(0, 1))
+        future = unroll(self, states, controls, history_size or self.history_size, H)
+        return torch.cat([states, future], 1).reshape(B, S, -1, z.size(-1))
 
     @torch.no_grad()
-    def rollout(self,info,action_sequence,history_size=None):
-        context=self.encode_context(info)
-        return {**info,"predicted_emb":self.rollout_latent(context,action_sequence,history_size)}
+    def rollout(self, info, action_sequence, history_size=None):
+        context = self.encode_context(info)
+        return {**info, "predicted_emb": self.rollout_latent(context, action_sequence, history_size)}
 
     def criterion(self, info: dict) -> torch.Tensor:
         """Per-candidate planning cost: ``||last_pred - last_goal||^2``.
@@ -226,35 +233,35 @@ class LeWM(JointModel):
         Tolerates either ``(B, T, D)`` or ``(B, S, T, D)`` goal embeddings —
         any missing sample dim is broadcast from the predicted rollout.
         """
-        pred_emb = info["predicted_emb"]   # (B, S, T_total, D)
+        pred_emb = info["predicted_emb"]  # (B, S, T_total, D)
         goal_emb = info["goal_emb"]
         # Make goal_emb broadcastable to pred_emb shape
         while goal_emb.ndim < pred_emb.ndim:
             goal_emb = goal_emb.unsqueeze(1)
         last_pred = pred_emb[..., -1:, :]
         last_goal = goal_emb[..., -1:, :].expand_as(last_pred).detach()
-        cost = F.mse_loss(last_pred, last_goal, reduction="none").sum(
-            dim=tuple(range(2, pred_emb.ndim))
-        )
+        cost = F.mse_loss(last_pred, last_goal, reduction="none").sum(dim=tuple(range(2, pred_emb.ndim)))
         return cost
 
     @torch.no_grad()
     def get_cost(self, info: dict, action_candidates: torch.Tensor) -> torch.Tensor:
         """Score (B,S,H,A) candidates against the goal without mutating info."""
         if "context_emb" not in info:
-            device=action_candidates.device
-            info=self.encode_context({k:v.to(device) if torch.is_tensor(v) else v for k,v in info.items()})
-        return self.criterion({**info,"predicted_emb":self.rollout_latent(info,action_candidates)})
+            device = action_candidates.device
+            info = self.encode_context(
+                {k: v.to(device) if torch.is_tensor(v) else v for k, v in info.items()}
+            )
+        return self.criterion({**info, "predicted_emb": self.rollout_latent(info, action_candidates)})
 
 
 def unroll(model, states, controls, history, steps):
     """One control per transition. No teacher forcing after the last observation."""
-    if steps<1 or history<1 or controls.size(1)<states.size(1)+steps-1:
+    if steps < 1 or history < 1 or controls.size(1) < states.size(1) + steps - 1:
         raise ValueError("Need a positive horizon and one action per transition")
-    start=states.size(1)
-    predictions=[]
-    for end in range(start,start+steps):
-        current=model.predict(states[:,-history:],controls[:,max(0,end-history):end])[:,-1:]
+    start = states.size(1)
+    predictions = []
+    for end in range(start, start + steps):
+        current = model.predict(states[:, -history:], controls[:, max(0, end - history) : end])[:, -1:]
         predictions.append(current)
-        states=torch.cat([states[:,-history:],current],1)
-    return torch.cat(predictions,1)
+        states = torch.cat([states[:, -history:], current], 1)
+    return torch.cat(predictions, 1)

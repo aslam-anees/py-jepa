@@ -7,7 +7,6 @@ masked region forms a temporal tube through the video.
 
 from __future__ import annotations
 
-
 from typing import Iterable, Sequence
 
 import numpy as np

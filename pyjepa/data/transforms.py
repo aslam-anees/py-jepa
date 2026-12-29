@@ -10,7 +10,7 @@ operations (autoaugment, randaugment) via :func:`build_image_transform`.
 
 from __future__ import annotations
 
-from typing import Callable, Optional, Sequence, Tuple, Union
+from typing import Callable, Sequence, Tuple, Union
 
 import torch
 import torch.nn.functional as F
@@ -28,8 +28,8 @@ class ToImageTensor:
     def __call__(self, x) -> torch.Tensor:
         if hasattr(x, "convert"):  # PIL image
             try:
-                from PIL import Image  # noqa: F401
                 import numpy as np
+                from PIL import Image  # noqa: F401
 
                 arr = np.array(x.convert("RGB"))
                 t = torch.from_numpy(arr).permute(2, 0, 1).contiguous()
@@ -51,7 +51,7 @@ class ToImageTensor:
 
 def pixel_float(x):
     """Preserve normalized floats and map byte images to unit range."""
-    return x.float()/255 if x.dtype==torch.uint8 else x.float()
+    return x.float() / 255 if x.dtype == torch.uint8 else x.float()
 
 
 class Resize:
