@@ -25,8 +25,21 @@ class ActionEmbedder(nn.Module):
         smoothed_dim: Optional[int] = None,
         emb_dim: int = 64,
         mlp_scale: int = 4,
+        *,
+        mean=None,
+        scale=None,
     ) -> None:
         super().__init__()
+        for name, value in (("mean", mean), ("scale", scale)):
+            if value is not None:
+                value = torch.as_tensor(value, dtype=torch.float32).detach().clone()
+                if (
+                    value.shape != (input_dim,)
+                    or not value.isfinite().all()
+                    or (name == "scale" and (value <= 0).any())
+                ):
+                    raise ValueError("Use one finite mean and positive scale per action dimension")
+            self.register_buffer(name, value)
         smoothed_dim = smoothed_dim or input_dim
         self.patch_embed = nn.Conv1d(input_dim, smoothed_dim, kernel_size=1, stride=1)
         self.embed = nn.Sequential(
@@ -36,7 +49,12 @@ class ActionEmbedder(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = x.float().permute(0, 2, 1)
+        x = x.float()
+        if self.mean is not None:
+            x = x - self.mean
+        if self.scale is not None:
+            x = x / self.scale
+        x = x.permute(0, 2, 1)
         x = self.patch_embed(x).permute(0, 2, 1)
         return self.embed(x)
 

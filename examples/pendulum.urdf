@@ -1,0 +1,12 @@
+<robot name="pendulum">
+  <link name="base"/>
+  <link name="bob">
+    <inertial><origin xyz="0 0 -0.4"/><mass value="1"/><inertia ixx="0.06" iyy="0.06" izz="0.01" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><origin xyz="0 0 -0.4"/><geometry><box size=".08 .08 .8"/></geometry></visual>
+    <collision><origin xyz="0 0 -0.4"/><geometry><box size=".08 .08 .8"/></geometry></collision>
+  </link>
+  <joint name="motor" type="revolute">
+    <parent link="base"/><child link="bob"/><origin xyz="0 0 1"/>
+    <axis xyz="0 1 0"/><limit lower="-2" upper="2" effort="10" velocity="10"/>
+  </joint>
+</robot>

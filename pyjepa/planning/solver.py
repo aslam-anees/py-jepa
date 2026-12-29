@@ -1,28 +1,32 @@
 """Shared batched shooting loop. Sample and environment axes stay separate."""
 
+from time import monotonic
+
 import torch
 
 
 @torch.no_grad()
-def solve(cfg, model, info, initial, method, generator=None):
+def solve(cfg, model, info, initial, method, generator=None, deadline=None):
     modes = {m: m.training for m in model.modules()}
     try:
         model.eval()
-        return _search(cfg, model, info, initial, method, generator)
+        return _search(cfg, model, info, initial, method, generator, deadline)
     finally:
         for m, mode in modes.items():
             m.training = mode
 
 
-def _search(cfg, model, info, initial, method, generator=None):
+def _search(cfg, model, info, initial, method, generator=None, deadline=None):
     ref = next((v for v in info.values() if torch.is_tensor(v)), torch.zeros(1))
     device = next(model.parameters(), ref).device
     B, S, H, A = len(ref), cfg.num_samples, cfg.horizon, cfg.action_dim
-    if min(S, H, A, cfg.num_iters, cfg.action_block) < 1 or cfg.action_min > cfg.action_max:
+    if min(S, H, A, cfg.num_iters, cfg.action_block) < 1:
         raise ValueError("Invalid sample count, action shape, bounds or iterations")
+    lo, hi = cfg.bounds(device)
     data = {k: v.to(device) if torch.is_tensor(v) else v for k, v in info.items()}
     if hasattr(model, "encode_context") and hasattr(model, "rollout_latent"):
-        data = model.encode_context(data)
+        if "context_emb" not in data:
+            data = model.encode_context(data)
     else:
         data = {
             k: v[:, None].expand(-1, S, *v.shape[1:]) if torch.is_tensor(v) else v for k, v in data.items()
@@ -37,12 +41,14 @@ def _search(cfg, model, info, initial, method, generator=None):
     best_cost = mean.new_full((B,), float("inf"))
     best = mean.clone()
     for _ in range(1 if method == "random_shoot" else cfg.num_iters):
+        if deadline is not None and monotonic() >= deadline:
+            raise TimeoutError
         if method == "random_shoot":
             x = torch.rand(B, S, H, A, generator=rng, device=random_device).to(device)
-            x = cfg.action_min + x * (cfg.action_max - cfg.action_min)
+            x = lo + x * (hi - lo)
         else:
             noise = torch.randn(B, S, H, A, generator=rng, device=random_device).to(device)
-            x = (mean[:, None] + std[:, None] * noise).clamp(cfg.action_min, cfg.action_max)
+            x = (mean[:, None] + std[:, None] * noise).clamp(lo, hi)
         cost = model.get_cost(dict(data), x)
         if cost.shape != (B, S) or not torch.isfinite(cost).all():
             raise ValueError("Expected finite costs of shape (batch, samples)")
@@ -61,5 +67,5 @@ def _search(cfg, model, info, initial, method, generator=None):
             mean = mean.lerp(elite.mean(1), 1 - cfg.momentum)
             std = std.lerp(elite.std(1, unbiased=False).clamp_min(1e-4), 1 - cfg.momentum)
     result = mean if method == "mppi" or getattr(cfg, "return_mean", False) else best
-    result = result.clamp(cfg.action_min, cfg.action_max)
+    result = result.clamp(lo, hi)
     return result if B > 1 or cfg.keep_batch else result[0]

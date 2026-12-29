@@ -73,7 +73,9 @@ class LeWMTrainer(BaseTrainer):
         if self._bn() is not None and len(self._samples) < 20 and self._collect_stats:
             pixels = batch["pixels"]
             count = max(1, min(32, 8_000_000 // (pixels[0].numel() * pixels.element_size())))
-            self._samples.append(pixels[:count].detach().clone())
+            self._samples.append(
+                {k: batch[k][:count].detach().clone() for k in ("pixels", "joints") if k in batch}
+            )
         return self.val_step(batch)
 
     def _bn(self):
@@ -90,8 +92,8 @@ class LeWMTrainer(BaseTrainer):
             bn.reset_running_stats()
             bn.train()
             bn.momentum = None
-            for pixels in self._samples:
-                self.model.encode(pixels.to(self.device))
+            for sample in self._samples:
+                self.model.encode({k: v.to(self.device) for k, v in sample.items()})
         finally:
             bn.momentum = momentum
             self.model.train()

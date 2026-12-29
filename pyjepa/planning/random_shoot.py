@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 from .policy import PlanConfig
 from .solver import solve
 
@@ -14,6 +13,7 @@ class RandomShootingPlanner:
         self.cfg = config or PlanConfig()
 
     accepts_generator = True
+    accepts_deadline = True
 
-    def __call__(self, model, info, action_init=None, *, generator=None):
-        return solve(self.cfg, model, info, action_init, "random_shoot", generator)
+    def __call__(self, model, info, action_init=None, *, generator=None, deadline=None):
+        return solve(self.cfg, model, info, action_init, "random_shoot", generator, deadline)

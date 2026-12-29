@@ -75,6 +75,7 @@ class EKF:
         if mean.ndim != 2:
             raise ValueError("Use mean of shape (batch, state)")
         self.mean = _wrap(mean, self.angles)
+        self.initial_mean = self.mean.clone()
         self.initial = cov.to(mean).expand(len(mean), -1, -1).clone()
         self.cov = self.initial.clone()
         self.surprise = mean.new_zeros(len(mean))

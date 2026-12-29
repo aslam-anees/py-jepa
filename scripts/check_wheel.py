@@ -4,10 +4,10 @@ import re
 import sys
 import time
 import zipfile
-from importlib.metadata import requires
+from importlib.metadata import metadata, requires
 from pathlib import Path
 
-import torch
+import torch  # noqa: F401 - measure import after torch
 
 start = time.perf_counter()
 import pyjepa
@@ -20,6 +20,16 @@ assert not Path(pyjepa.__file__).resolve().is_relative_to(root / "pyjepa")
 assert elapsed < 1, elapsed
 assert wheel.stat().st_size < 1_000_000
 assert len([r for r in requires("pyjepa") if "extra ==" not in r]) <= 6
+base = [r.lower().split(";")[0] for r in requires("pyjepa") if "extra ==" not in r]
+assert not any(r.startswith(("newton", "warp-lang", "matlabengine", "gymnasium", "scipy")) for r in base)
+
+description = metadata("pyjepa").get_payload()
+for name in ("training", "planner", "simulator"):
+    assert (
+        f"https://raw.githubusercontent.com/aslam-anees/py-jepa/src/docs/images/studio-{name}.jpg"
+        in description
+    )
+    assert (root / "docs" / "images" / f"studio-{name}.jpg").read_bytes().startswith(b"\xff\xd8")
 with zipfile.ZipFile(wheel) as archive:
     assert "pyjepa/py.typed" in archive.namelist()
     for path in (root / "configs").glob("*.yaml"):

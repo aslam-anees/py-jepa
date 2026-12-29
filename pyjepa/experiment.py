@@ -303,7 +303,13 @@ class Experiment:
                     y = self.predict(x, batch_size=batch_size, **kwargs)
                 else:
                     encode = getattr(self.model, "encode", None) or self.model.encoder
-                    y = encode(x.to(next(self.model.parameters()).device))
+                    device = next(self.model.parameters()).device
+                    if self.kind == "lewm" and isinstance(batch, dict):
+                        y = encode({k: batch[k].to(device) for k in ("pixels", "joints") if k in batch})[
+                            "emb"
+                        ]
+                    else:
+                        y = encode(x.to(device))
                 result.append(y.cpu())
             return torch.cat(result)
         finally:

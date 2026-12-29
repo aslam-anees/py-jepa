@@ -257,6 +257,10 @@ def build_lewm(
     pred_hidden_dim: int | None = None,
     emb_dim: int = 384,
     action_emb_dim: int = 64,
+    num_cameras: int = 1,
+    joint_dim: int = 0,
+    action_mean=None,
+    action_scale=None,
     projector_hidden: int = 1024,
     use_projector: bool = True,
     use_pred_proj: bool = True,
@@ -296,10 +300,17 @@ def build_lewm(
         hidden_dim=pred_hidden_dim,
         cond_dim=action_emb_dim,
     )
-    action_encoder = ActionEmbedder(input_dim=action_dim, emb_dim=action_emb_dim)
+    if num_cameras < 1 or joint_dim < 0 or (not use_projector and (joint_dim or num_cameras > 1)):
+        raise ValueError("Use at least one camera and enable the projector for sensor fusion")
+    action_encoder = ActionEmbedder(
+        input_dim=action_dim, emb_dim=action_emb_dim, mean=action_mean, scale=action_scale
+    )
+    for key in ("action_mean", "action_scale"):
+        if options[key] is not None:
+            options[key] = list(map(float, options[key]))
     projector = (
         MLPProjector(
-            input_dim=getattr(encoder, "embed_dim", emb_dim),
+            input_dim=getattr(encoder, "embed_dim", emb_dim) * num_cameras + joint_dim,
             hidden_dim=projector_hidden,
             output_dim=emb_dim,
             norm_fn=projector_norm,
@@ -316,6 +327,8 @@ def build_lewm(
         encoder=encoder,
         predictor=predictor,
         action_encoder=action_encoder,
+        num_cameras=num_cameras,
+        joint_dim=joint_dim,
         projector=projector,
         pred_proj=pred_proj,
         history_size=history_size,

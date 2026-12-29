@@ -1029,7 +1029,7 @@ def judge(run):
     """Is the model learning, or has it collapsed? Returns (dot, headline, reason)."""
     m = run.metrics
     rel, cos, std = (m.last("health", n) for n in ("relative_std", "mean_cosine", "mean_std"))
-    sig, start = m.last("train", "loss_sigreg", "sigreg"), m.get("train", "loss_sigreg", "sigreg")[1][:1]
+    sig = m.last("train", "loss_sigreg", "sigreg")
     if m.last("health", "finite") == 0 or any(
         v is not None and not np.isfinite(v) for v in (m.last("train", "loss"), rel)
     ):
@@ -1299,7 +1299,7 @@ def blue_run(run, key):
             f'<div style="font-size:1.35rem;font-weight:600;letter-spacing:-.02em;margin:.5rem 0 1rem;overflow-wrap:anywhere">{esc(run.name)}</div></div>'
             + row(
                 stat("Done", f"{part * 100:.0f}", "%"),
-                stat("Time left" if left else "Time spent", clock(left or spent)),
+                stat("Time left" if left else "Time spent", clock(left or spent) if spent >= 1 else "–"),
                 blue=True,
             )
             + f'<div class="on-blue"><div class="bar"><i style="width:{part * 100:.1f}%"></i></div></div>'
@@ -1975,8 +1975,127 @@ def gym_scene():
     st.caption("Actions here are random. Use pyjepa.sim.collect in Python to record windows for training.")
 
 
+def external_scene(newton):
+    import torch
+
+    from pyjepa.sim import make
+
+    st.caption("Run trusted local files only. The simulation uses constant input for 120 steps.")
+    with st.form("external"):
+        path = st.text_input(
+            "Local URDF path" if newton else "Function on MATLAB path",
+            "examples/pendulum.urdf" if newton else "pendulum_step",
+        )
+        if not newton:
+            initial = st.text_input("Initial state, comma separated", "0, 0")
+        controls = st.text_input("Control values, comma separated", "1")
+        if not st.form_submit_button("Run simulation"):
+            return
+    try:
+        u = [float(v) for v in controls.split(",")]
+        if newton:
+            env = make("newton:" + path, size=256)
+        else:
+            env = make("matlab:" + path, initial=[float(v) for v in initial.split(",")], action_dim=len(u))
+        try:
+
+            def state(x):
+                return x[0].cpu().numpy() if newton else x
+
+            trace = [state(env.reset()[0])]
+            if newton:
+                u = torch.tensor([u], device=env.device)
+            for _ in range(120):
+                trace.append(state(env.step(u)[0]))
+            if newton:
+                st.image(
+                    env.render()[0].permute(1, 2, 0).cpu().numpy(),
+                    caption="Final link centers · XZ projection",
+                    width=256,
+                )
+            trace = np.stack(trace)
+            chart(
+                "external_state",
+                [(f"State {i + 1}", list(range(len(trace))), v) for i, v in enumerate(trace.T)],
+                xlabel="Step",
+            )
+            download(
+                "Data",
+                "simulation",
+                {"state": trace, "action": np.tile([float(v) for v in controls.split(",")], (120, 1))},
+                "ext",
+            )
+        finally:
+            env.close()
+    except Exception as exc:
+        st.error(f"Simulation failed. {exc}")
+
+
+def sensor_scene(world, states, actions):
+    from pyjepa.sim.sensors import observe
+
+    a, b, c = st.columns(3)
+    noise = a.slider("Noise standard deviation", 0.01, 0.3, 0.05)
+    missing = b.slider("Missing frames (%)", 0, 100, 30)
+    bad = c.slider("Bad frames (%)", 0, 100, 5)
+    enabled = st.toggle("Filter measurements")
+    result = observe(world, states[None], actions[None], noise=noise, missing=missing / 100, bad=bad / 100)
+    z = result["measurement"][0, :, :2].numpy()
+    estimate = result["estimate"][0, :, :2].numpy()
+    time = st.slider("Frame", 1, len(states) - 1, len(states) - 1)
+    paths = [(states[: time + 1, :2], "#242423")]
+    if enabled:
+        values, vectors = np.linalg.eigh(result["cov"][0, time, :2, :2].numpy())
+        angle = np.linspace(0, 2 * np.pi, 96)
+        ellipse = (np.stack((np.cos(angle), np.sin(angle)), 1) * np.sqrt(5.991 * values.clip(0))) @ vectors.T
+        paths.extend([(estimate[: time + 1], "#1C3FB4"), (estimate[time] + ellipse, "#1C3FB4")])
+    bound = max(
+        1.0, np.abs(states[:, :2]).max() + 0.25, np.nanmax(abs(z)) + 0.1, *(np.abs(p).max() for p, _ in paths)
+    )
+
+    def project(p):
+        return 180 + p * np.array([165, -165]) / bound
+
+    svg = '<svg viewBox="0 0 360 360" width="100%" style="max-width:420px">'
+    for x, y in project(z[: time + 1]):
+        if np.isfinite([x, y]).all():
+            svg += f'<circle cx="{x}" cy="{y}" r="2" fill="#CE6727"/>'
+    for p, color in paths:
+        coords = " ".join(f"{x},{y}" for x, y in project(p))
+        svg += f'<polyline fill="none" stroke="{color}" stroke-width="1.8" points="{coords}"/>'
+    left, right = st.columns(2)
+    with left:
+        st.html(svg + "</svg>")
+        st.caption(
+            ("Position" if world.key == "rooms" else "First two joint angles")
+            + " · Black truth · Orange measurements"
+            + (" · Blue estimate and 95% ellipse" if enabled else "")
+        )
+    with right:
+        if enabled:
+            st.subheader("Surprise")
+            y = result["surprise"][0].numpy()
+            valid = np.flatnonzero(np.isfinite(y))
+            chart(
+                "innovations",
+                [("Innovation", valid.tolist(), y[valid]), ("Gate", [0, len(y) - 1], [result["limit"]] * 2)],
+                xlabel="Frame",
+                zero=True,
+            )
+            st.caption(
+                "Missing frames are skipped. Large innovations can indicate a bad frame or a real push."
+            )
+
+
 def simulator():
     title("Simulator", "Solid is what happens. The dashed ghost is what the model expected.")
+    source = st.selectbox(
+        "Source",
+        ["Built-in and Gymnasium", "Newton URDF", "MATLAB function (experimental)"],
+        key="sim_source",
+    )
+    if source.startswith(("Newton", "MATLAB")):
+        return external_scene(source.startswith("Newton"))
     with st.container(key="bar_sim"):
         a, b, c, d = st.columns([2.2, 1.5, 1.7, 1], vertical_alignment="bottom")
         options = [*WORLDS, "gym"]
@@ -2055,6 +2174,9 @@ def simulator():
                 },
                 "sim",
             )
+    with st.expander("Sensor"):
+        if st.toggle("Simulate sensor readings"):
+            sensor_scene(w, states, actions)
     if hasattr(model, "r2"):
         st.caption(
             f"{name} predicts image embeddings. A small readout turns them into robot positions, and explains {model.r2:.0%} of the movement on unseen images (R²)."
@@ -2435,16 +2557,16 @@ TOOLS = [
     (
         "MATLAB Engine",
         "matlab",
-        "Run MATLAB and Simulink from Python",
+        "Run local MATLAB step functions",
         "pip install matlabengine",
-        "Needs MATLAB, and the version must match. Requires a compatible NVIDIA installation.",
+        "Needs a matching MATLAB installation. Live functions are experimental.",
     ),
     (
         "NVIDIA Newton",
         "newton",
         "GPU physics built on Warp",
-        "pip install newton",
-        "Requires a compatible NVIDIA installation.",
+        'pip install "pyjepa[nvidia]"',
+        "CPU or NVIDIA CUDA on Python 3.11+.",
     ),
     (
         "NVIDIA Isaac Lab",

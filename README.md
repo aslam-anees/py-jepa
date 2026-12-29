@@ -8,7 +8,11 @@ pyjepa debug ijepa
 pyjepa studio                   # local dashboard on Python 3.11+
 ```
 
-[0.6.0 guide](https://github.com/aslam-anees/py-jepa/blob/src/docs/0.6.md) · [Compatibility notes](https://github.com/aslam-anees/py-jepa/blob/src/docs/0.5.md) · [Verify CUDA in Colab](https://colab.research.google.com/github/aslam-anees/py-jepa/blob/src/examples/colab_cuda.ipynb)
+[Robot and sensor guide](https://github.com/aslam-anees/py-jepa/blob/src/docs/robotics.md) · [Studio guide](https://github.com/aslam-anees/py-jepa/blob/src/docs/0.6.md) · [Compatibility notes](https://github.com/aslam-anees/py-jepa/blob/src/docs/0.5.md) · [Verify CUDA in Colab](https://colab.research.google.com/github/aslam-anees/py-jepa/blob/src/examples/colab_cuda.ipynb)
+
+![Studio Planner showing sampled futures for a robot arm and the cost across three rounds](https://raw.githubusercontent.com/aslam-anees/py-jepa/src/docs/images/studio-planner.jpg)
+
+**Try the planner** · Open Studio, choose **Planner → Robot arm** and press Play. Watch the model compare candidate moves, then switch to **Act** to see the result. The built-in worlds run on CPU.
 
 ## Train from a tensor
 
@@ -90,6 +94,16 @@ Run `pyjepa doctor ijepa` for a short training check. Use `pj.Trainer(run, epoch
 
 ---
 
+## See a run in Studio
+
+Run `pyjepa studio runs/` alongside training. Select a run to inspect loss, prediction error and representation spread. The charts below come from an 18-epoch LeWM run on the two-room task.
+
+![Studio Training showing loss, prediction error and SIGReg over 1,134 training steps](https://raw.githubusercontent.com/aslam-anees/py-jepa/src/docs/images/studio-training.jpg)
+
+In **Simulator**, change how often the model sees a new frame. Push the robot halfway through the trajectory to see how predictions recover. Open **Sensor** to drop readings, add noise and compare the estimate with the true path.
+
+![Studio Simulator overlaying actual and predicted paths in two rooms alongside prediction error over time](https://raw.githubusercontent.com/aslam-anees/py-jepa/src/docs/images/studio-simulator.jpg)
+
 ## Table of Contents
 
 - [Overview](#overview)
@@ -137,6 +151,8 @@ Install with optional extras for your use case:
 
 ```bash
 pip install "pyjepa[sim]"       # Gymnasium collection
+pip install "pyjepa[nvidia]"    # Newton and Warp on Python 3.11+
+pip install "pyjepa[serve]"     # HTTP inference
 pip install "pyjepa[matlab]"    # MAT-file exchange
 pip install "pyjepa[export]"    # ONNX and SafeTensors
 pip install "pyjepa[vision]"    # torchvision + Pillow for image datasets
@@ -146,6 +162,8 @@ pip install "pyjepa[train]"     # wandb + tensorboard experiment tracking
 pip install "pyjepa[planning]"  # scipy for advanced planning utilities
 pip install "pyjepa[all]"       # everything above
 ```
+
+Studio is included on Python 3.11+. Newton, Warp, Gymnasium and MATLAB support are optional. Live MATLAB functions require a separate matching MATLAB Engine installation, even with `[all]`.
 
 ### From Source
 

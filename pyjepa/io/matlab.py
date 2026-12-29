@@ -88,6 +88,8 @@ def to_matlab(model, path):
     net = getattr(model, "model", model)
     if not isinstance(net, LeWM):
         raise TypeError("to_matlab requires a LeWM model")
+    if net.num_cameras != 1 or net.joint_dim:
+        raise ValueError("MATLAB export currently requires a single RGB camera without joint inputs")
     net = deepcopy(net).cpu().float().eval()
     config = net.get_config()
     size = config["encoder_kwargs"].get("img_size") if config.get("encoder_kwargs") else None

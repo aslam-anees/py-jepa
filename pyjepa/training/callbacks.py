@@ -196,7 +196,10 @@ class CollapseMonitor(Callback):
             x = x[:, 0]
         with evaluating(model):
             if isinstance(model, LeWM):
-                z = model.encode(x).flatten(0, 1)
+                inputs = {"pixels": x}
+                if model.joint_dim:
+                    inputs["joints"] = trainer.batch["joints"][: len(x)]
+                z = model.encode(inputs)["emb"].flatten(0, 1)
             elif isinstance(model, LeJEPA):
                 if len(x) < 2:
                     return

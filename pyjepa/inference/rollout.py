@@ -39,7 +39,7 @@ def rollout_latent(
             raise ValueError("Expected one past action per observed transition")
         actions = torch.cat([past, actions], dim=1)
     if (
-        pixels.ndim != 5
+        pixels.ndim != (6 if getattr(model, "num_cameras", 1) > 1 else 5)
         or actions.ndim != 3
         or pixels.size(0) != actions.size(0)
         or not 1 <= pixels.size(1) <= actions.size(1)
@@ -47,7 +47,7 @@ def rollout_latent(
     ):
         raise ValueError("Expected (B,T,C,H,W) and (B,S,A) with 1 <= T <= S and positive history_size")
     context = pixels.size(1)
-    emb = model.encode({"pixels": pixels})["emb"]
+    emb = model.encode({k: initial[k] for k in ("pixels", "joints") if k in initial})["emb"]
     act_full = model.action_encoder(actions)
     from ..models.lewm import unroll
 

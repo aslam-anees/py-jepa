@@ -28,7 +28,7 @@ import torch.nn.functional as F
 from einops import rearrange
 
 from ..nn.transformer import AdaLNBlock, Transformer
-from .action_encoder import ActionEmbedder, MLPProjector
+from .action_encoder import ActionEmbedder, MLPProjector  # noqa: F401 - legacy imports
 from .contract import JointModel, StepOutput
 
 
@@ -115,11 +115,14 @@ class LeWM(JointModel):
         projector: Optional[nn.Module] = None,
         pred_proj: Optional[nn.Module] = None,
         history_size: int = 3,
+        num_cameras: int = 1,
+        joint_dim: int = 0,
     ) -> None:
         super().__init__()
         self.encoder = encoder
         self.predictor = predictor
         self.action_encoder = action_encoder
+        self.num_cameras, self.joint_dim = num_cameras, joint_dim
         self.projector = projector or nn.Identity()
         self.pred_proj = pred_proj or nn.Identity()
         self.history_size = history_size
@@ -166,11 +169,21 @@ class LeWM(JointModel):
 
         pixels = pixel_float(info["pixels"])
         # Auto-promote single-frame (B, C, H, W) to (B, 1, C, H, W) for goal encoding
-        if pixels.ndim == 4:
+        views = self.num_cameras
+        ndim = 6 if views > 1 else 5
+        if pixels.ndim == ndim - 1:
             pixels = pixels.unsqueeze(1)
-        b = pixels.size(0)
-        pixels = rearrange(pixels, "b t ... -> (b t) ...")
-        pixels_emb = self._encode_pixels(pixels)
+        if pixels.ndim != ndim or (views > 1 and pixels.size(2) != views):
+            raise ValueError(f"Expected {views} camera views per frame")
+        b, t = pixels.shape[:2]
+        pixels_emb = self._encode_pixels(pixels.reshape(-1, *pixels.shape[-3:])).reshape(b * t, -1)
+        if self.joint_dim:
+            joints = info.get("joints")
+            if joints is not None and joints.ndim == 2:
+                joints = joints[:, None]
+            if joints is None or joints.shape != (b, t, self.joint_dim):
+                raise ValueError(f"Expected joints with shape {(b, t, self.joint_dim)}")
+            pixels_emb = torch.cat((pixels_emb, joints.to(pixels_emb).flatten(0, 1)), 1)
         emb = self.projector(pixels_emb)
         info["emb"] = rearrange(emb, "(b t) d -> b t d", b=b)
 
@@ -192,10 +205,17 @@ class LeWM(JointModel):
     def encode_context(self, info):
         """Encode observations once. past_actions[:,i] moved frame i to i+1."""
         pixels = info["pixels"]
-        tiled = pixels.ndim == 6
+        tiled = pixels.ndim == (7 if getattr(self, "num_cameras", 1) > 1 else 6)
+
+        def encode_frame(x, key):
+            batch = {"pixels": x}
+            if key in info:
+                batch["joints"] = info[key][:, 0] if tiled else info[key]
+            return self.encode(batch)["emb"]
+
         if tiled:
             pixels = pixels[:, 0]
-        z = self.encode({"pixels": pixels})["emb"]
+        z = encode_frame(pixels, "joints")
         past = info.get("past_actions", info.get("action"))
         if past is None and z.size(1) > 1:
             import warnings
@@ -212,7 +232,7 @@ class LeWM(JointModel):
         result = {"context_emb": z, "past_actions": past}
         if "goal" in info:
             goal = info["goal"]
-            result["goal_emb"] = self.encode({"pixels": goal[:, 0] if tiled else goal})["emb"]
+            result["goal_emb"] = encode_frame(goal[:, 0] if tiled else goal, "goal_joints")
         return result
 
     def rollout_latent(self, context, actions, history_size=None):

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-
 from .policy import PlanConfig
 from .solver import solve
 
@@ -39,6 +38,7 @@ class CEMPlanner:
         self.cfg = config
 
     accepts_generator = True
+    accepts_deadline = True
 
-    def __call__(self, model, info, action_init=None, *, generator=None):
-        return solve(self.cfg, model, info, action_init, "cem", generator)
+    def __call__(self, model, info, action_init=None, *, generator=None, deadline=None):
+        return solve(self.cfg, model, info, action_init, "cem", generator, deadline)

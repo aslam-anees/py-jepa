@@ -40,17 +40,35 @@ class WorldEnv:
 
 
 def make(name, *, size=64, **options):
+    if name.startswith("newton:"):
+        from .newton import NewtonEnv
+
+        return NewtonEnv(name[7:], size, **options)
+    if name.startswith("matlab:"):
+        from .matlab import MatlabEnv
+
+        return MatlabEnv(name[7:], **options)
     if name.startswith("gym:"):
         from .gym import GymEnv
 
         return GymEnv(name[4:], size, **options)
     if name not in worlds.WORLDS:
-        raise ValueError("Choose rooms, arm or gym:<id>")
+        raise ValueError("Choose rooms, arm, gym:<id>, newton:<urdf> or matlab:<function>")
     return WorldEnv(worlds.WORLDS[name], size, **options)
 
 
 def collect(
-    env, episodes=200, policy="random", seed=0, *, steps=40, history_size=3, num_preds=4, clips_per_episode=4
+    env,
+    episodes=200,
+    policy="random",
+    seed=0,
+    *,
+    steps=40,
+    history_size=3,
+    num_preds=4,
+    clips_per_episode=4,
+    smooth=False,
+    measurement_std=0.05,
 ):
     """Sample aligned windows. The last action is padding. All ids are per frame."""
     window = history_size + num_preds
@@ -58,6 +76,10 @@ def collect(
         raise ValueError("Each episode must cover history_size + num_preds frames")
     if policy != "random":
         raise ValueError("Collection currently supports policy='random'")
+    if smooth and not isinstance(env, WorldEnv):
+        raise ValueError(
+            "Automatic smoothing requires rooms or arm. Use estimate.smooth with a calibrated external filter."
+        )
     if not isinstance(env, WorldEnv):
         return env.windows(episodes, steps, window, seed, clips_per_episode)
     s, a = worlds.collect(env.world, episodes, steps, seed)
@@ -66,11 +88,18 @@ def collect(
     start = rng.integers(1, steps - window + 2, len(ids)) if steps >= window else np.zeros(len(ids), int)
     start[rng.random(len(ids)) < 0.2] = 0
     t = start[:, None] + np.arange(window)
+    extra = {}
+    if smooth:
+        from .sensors import observe
+
+        observations = observe(env.world, s, a, noise=measurement_std, seed=seed + 2, offline=True)
+        extra = {k: v[ids[:, None], t] for k, v in observations.items()}
     state = s[ids[:, None], t]
     actions = a[ids[:, None], t[:, :-1]]
     flat = state.reshape(-1, env.world.ns)
     images = np.concatenate([env.world.render(flat[i : i + 128], env.size) for i in range(0, len(flat), 128)])
     return dict(
+        **extra,
         pixels=torch.from_numpy(images).view(len(ids), window, 3, env.size, env.size),
         action=torch.nn.functional.pad(torch.tensor(actions, dtype=torch.float32), (0, 0, 0, 1)),
         state=torch.tensor(state, dtype=torch.float32),
@@ -91,6 +120,8 @@ def evaluate(
     env, model, planner="cem", episodes=50, seed=0, *, artifacts="artifacts", steps=60, replan=2, **options
 ):
     """Evaluate paired goals with CEM and smooth random control in rooms or arm."""
+    if planner == "policy" and hasattr(env, "evaluate"):
+        return env.evaluate(model, episodes, steps, seed, artifacts, **options)
     if (
         not 1 <= replan <= options.get("horizon", 16)
         or steps < 1
