@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyjepa"
-version = "0.5.0"
+version = "0.5.1"
 description = "A unified Python library for JEPA, V-JEPA, LeJEPA world models, and physical intelligence research."
 readme = "README.md"
 license = {file = "LICENSE"}
