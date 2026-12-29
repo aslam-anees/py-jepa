@@ -39,3 +39,14 @@ def test_collapse_reason():
     assert pj.embedding_stats(1 + 0.0002 * z)["reason"]
     assert pj.embedding_stats(0.05 * z, projected=True)["collapsed"]
     assert not pj.embedding_stats(z, projected=True)["collapsed"]
+
+
+def test_blocks_fit():
+    for frames in (1, 8):
+        collate = pj.MultiBlock3DMaskCollator(
+            [dict(num_blocks=4)], crop_size=224, num_frames=frames, patch_size=16, tubelet_size=1
+        )
+        for mask in collate(range(32))[2]:
+            for block in mask:
+                for axis in (block % 14, (block // 14) % 14):
+                    assert axis.max() - axis.min() + 1 == len(axis.unique())

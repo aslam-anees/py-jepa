@@ -152,9 +152,9 @@ class _Block3DGenerator:
         dt, dy, dx = offsets.unbind(-1)
         shape = (batch_size, self.npred, 1)
         times = torch.randint(self.duration - t + 1, shape) + dt
-        # Circular spatial offsets give edge and central patches equal probability.
-        rows = (torch.randint(H, shape) + dy) % H
-        cols = (torch.randint(W, shape) + dx) % W
+        # Sample only origins where the complete rectangle fits.
+        rows = torch.randint(H - h + 1, shape) + dy
+        cols = torch.randint(W - w + 1, shape) + dx
         blocks = ((times * H + rows) * W + cols).sort(-1).values
 
         def context(indices):

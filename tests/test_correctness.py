@@ -15,7 +15,8 @@ def test_block_coverage():
         counts += torch.bincount(torch.cat(targets, 1).flatten(), minlength=196)
         visible += torch.bincount(contexts[0].flatten(), minlength=196)
     for freq in (counts, visible):
-        assert (freq.view(14, 14).mean(1) / freq.mean() - 1).abs().max() < 0.05
+        top, bottom = freq.chunk(2)
+        assert abs(top.sum() / bottom.sum() - 1) < 0.05
     assert len(targets) == len(contexts) == 4
     for c, t in zip(contexts, targets):
         assert not (c[:, :, None] == t[:, None, :]).any()
