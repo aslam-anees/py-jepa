@@ -95,7 +95,16 @@ class WorldModelPolicy:
             if past is None and self._history is not None and self._history.size(1) >= need:
                 info["past_actions"] = self._history[:, -need:]
         init = self._last_actions
-        actions = self.solver(self.model, info, action_init=init)
+        options = {}
+        if getattr(self.solver, "accepts_generator", False):
+            ref = next((v for v in info.values() if torch.is_tensor(v)), torch.empty(0))
+            device = next(self.model.parameters(), ref).device
+            if device.type != "cuda":
+                device = torch.device("cpu")
+            if self._rng is None or self._rng.device != device:
+                self._rng = torch.Generator(device=device).manual_seed(self.cfg.seed)
+            options["generator"] = self._rng
+        actions = self.solver(self.model, info, action_init=init, **options)
         # Cache last plan, shifted by one step (warm-start)
         n = min(self.cfg.action_block, actions.size(-2))
         tail = actions[..., -1:, :].expand_as(actions[..., :n, :])
@@ -114,3 +123,4 @@ class WorldModelPolicy:
         """Forget the previous episode's warm start."""
         self._last_actions = None
         self._history = None
+        self._rng = None

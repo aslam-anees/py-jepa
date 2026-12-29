@@ -211,3 +211,16 @@ def test_defaults(tmp_path):
     pj.save_pretrained(pj.create_jepa("lewm", action_dim=2, **small), tmp_path)
     config = json.loads((tmp_path / "config.json").read_text())["build"]
     assert config["history_size"] == 3 and config["emb_dim"] == 96
+
+
+def test_stream():
+    class Model(nn.Module):
+        def get_cost(self, info, x):
+            return x.square().mean((2, 3))
+
+    cfg = pj.PlanConfig(action_dim=1, horizon=2, num_samples=5)
+    policy = pj.WorldModelPolicy(Model(), pj.RandomShootingPlanner(cfg), cfg)
+    first = policy({})
+    assert not torch.equal(first, policy({}))
+    policy.reset()
+    torch.testing.assert_close(first, policy({}))

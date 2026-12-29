@@ -4,17 +4,17 @@ import torch
 
 
 @torch.no_grad()
-def solve(cfg, model, info, initial, method):
+def solve(cfg, model, info, initial, method, generator=None):
     modes = {m: m.training for m in model.modules()}
     try:
         model.eval()
-        return _search(cfg, model, info, initial, method)
+        return _search(cfg, model, info, initial, method, generator)
     finally:
         for m, mode in modes.items():
             m.training = mode
 
 
-def _search(cfg, model, info, initial, method):
+def _search(cfg, model, info, initial, method, generator=None):
     ref = next((v for v in info.values() if torch.is_tensor(v)), torch.zeros(1))
     device = next(model.parameters(), ref).device
     B, S, H, A = len(ref), cfg.num_samples, cfg.horizon, cfg.action_dim
@@ -28,7 +28,7 @@ def _search(cfg, model, info, initial, method):
             k: v[:, None].expand(-1, S, *v.shape[1:]) if torch.is_tensor(v) else v for k, v in data.items()
         }
     random_device = device if device.type == "cuda" else torch.device("cpu")
-    rng = torch.Generator(device=random_device).manual_seed(cfg.seed)
+    rng = generator or torch.Generator(device=random_device).manual_seed(cfg.seed)
     init = initial if initial is not None else cfg.init_mean
     mean = torch.zeros(B, H, A, device=device)
     if init is not None:

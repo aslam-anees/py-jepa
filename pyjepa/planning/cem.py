@@ -38,5 +38,7 @@ class CEMPlanner:
             config = cfg
         self.cfg = config
 
-    def __call__(self, model, info, action_init=None):
-        return solve(self.cfg, model, info, action_init, "cem")
+    accepts_generator = True
+
+    def __call__(self, model, info, action_init=None, *, generator=None):
+        return solve(self.cfg, model, info, action_init, "cem", generator)

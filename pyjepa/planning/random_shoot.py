@@ -13,5 +13,7 @@ class RandomShootingPlanner:
     def __init__(self, config: PlanConfig | None = None) -> None:
         self.cfg = config or PlanConfig()
 
-    def __call__(self, model, info, action_init=None):
-        return solve(self.cfg, model, info, action_init, "random_shoot")
+    accepts_generator = True
+
+    def __call__(self, model, info, action_init=None, *, generator=None):
+        return solve(self.cfg, model, info, action_init, "random_shoot", generator)
