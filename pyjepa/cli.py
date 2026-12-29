@@ -687,6 +687,13 @@ def _make_parser() -> argparse.ArgumentParser:
         help="Print version and exit.",
     )
     sub = parser.add_subparsers(dest="cmd", title="commands")
+    from .studio import start
+
+    studio = sub.add_parser("studio", help="Start the local PyJEPA Studio")
+    studio.add_argument("runs", nargs="?", default="runs")
+    studio.add_argument("--port", type=int, default=8400)
+    studio.add_argument("--no-browser", action="store_true")
+    studio.set_defaults(func=start)
 
     # -- version --
     p_ver = sub.add_parser("version", help="Print version string.")

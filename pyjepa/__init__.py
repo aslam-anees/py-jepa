@@ -25,9 +25,11 @@ you can drop only the model + loss into your own loop.
 from . import (  # noqa: F401
     data,
     distributed,
+    estimate,
     explain,
     export,
     inference,
+    io,
     loggers,
     losses,
     masks,
@@ -35,6 +37,7 @@ from . import (  # noqa: F401
     nn,
     planning,
     quantize,
+    sim,
     training,
     utils,
 )
@@ -63,6 +66,7 @@ from .inference import (
     rollout_latent,
     surprise_score,
 )
+from .io import open_model as open
 from .losses import JEPALoss, SIGReg, VarianceRegularizer, VICRegLoss, prediction_loss
 from .masks import (
     MultiBlock3DMaskCollator,
@@ -172,6 +176,8 @@ _exports = [
     "EarlyStopping",
     "RunLogger",
     "JEPA",
+    "open",
+    "sim",
     "Trainer",
     "embedding_stats",
     "LeJEPA",
@@ -287,6 +293,8 @@ _exports = [
 # Keep old explicit imports available while making wildcard imports predictable.
 __all__ = [
     "JEPA",
+    "open",
+    "sim",
     "Experiment",
     "Trainer",
     "TrainConfig",

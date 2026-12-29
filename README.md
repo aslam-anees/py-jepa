@@ -5,9 +5,10 @@ Train joint embedding models on images, video, time series and action-conditione
 ```bash
 python -m pip install -U pyjepa
 pyjepa debug ijepa
+pyjepa studio                   # local dashboard on Python 3.11+
 ```
 
-[0.5.0 guide and compatibility notes](https://github.com/aslam-anees/py-jepa/blob/src/docs/0.5.md) · [Verify CUDA in Colab](https://colab.research.google.com/github/aslam-anees/py-jepa/blob/src/examples/colab_cuda.ipynb)
+[0.6.0 guide](https://github.com/aslam-anees/py-jepa/blob/src/docs/0.6.md) · [Compatibility notes](https://github.com/aslam-anees/py-jepa/blob/src/docs/0.5.md) · [Verify CUDA in Colab](https://colab.research.google.com/github/aslam-anees/py-jepa/blob/src/examples/colab_cuda.ipynb)
 
 ## Train from a tensor
 
@@ -135,6 +136,9 @@ pip install pyjepa
 Install with optional extras for your use case:
 
 ```bash
+pip install "pyjepa[sim]"       # Gymnasium collection
+pip install "pyjepa[matlab]"    # MAT-file exchange
+pip install "pyjepa[export]"    # ONNX and SafeTensors
 pip install "pyjepa[vision]"    # torchvision + Pillow for image datasets
 pip install "pyjepa[video]"     # av + decord for video loading
 pip install "pyjepa[data]"      # h5py + datasets for trajectory data

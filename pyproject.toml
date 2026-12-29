@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyjepa"
-version = "0.5.1"
+version = "0.6.0"
 description = "A unified Python library for JEPA, V-JEPA, LeJEPA world models, and physical intelligence research."
 readme = "README.md"
 license = {file = "LICENSE"}
@@ -38,9 +38,13 @@ dependencies = [
     "einops>=0.7",
     "tqdm>=4.66",
     "pyyaml>=6.0",
+    "streamlit>=1.69; python_version >= '3.11'",
 ]
 
 [project.optional-dependencies]
+sim = ["gymnasium>=1.1","Pillow>=10"]
+matlab = ["scipy>=1.11"]
+nvidia = ["newton; python_version >= '3.11'", "warp-lang; python_version >= '3.11'"]
 export = ["onnx>=1.15","onnxscript>=0.2","safetensors>=0.4"]
 serve = ["fastapi>=0.110", "uvicorn>=0.27"]
 vision = [
@@ -64,7 +68,7 @@ planning = [
     "scipy>=1.11",
 ]
 all = [
-    "pyjepa[vision,video,data,train,planning,serve,export]",
+    "pyjepa[vision,video,data,train,planning,serve,export,sim,matlab,nvidia]",
 ]
 dev = [
     "pytest>=7.4",

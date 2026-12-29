@@ -12,13 +12,14 @@ import torch
 start = time.perf_counter()
 import pyjepa
 
+assert not {"streamlit", "gymnasium", "warp", "matlab", "scipy", "newton"}.intersection(sys.modules)
 elapsed = time.perf_counter() - start
 root = Path(__file__).resolve().parents[1]
 wheel = Path(sys.argv[1])
 assert not Path(pyjepa.__file__).resolve().is_relative_to(root / "pyjepa")
 assert elapsed < 1, elapsed
 assert wheel.stat().st_size < 1_000_000
-assert len([r for r in requires("pyjepa") if "extra ==" not in r]) <= 5
+assert len([r for r in requires("pyjepa") if "extra ==" not in r]) <= 6
 with zipfile.ZipFile(wheel) as archive:
     assert "pyjepa/py.typed" in archive.namelist()
     for path in (root / "configs").glob("*.yaml"):

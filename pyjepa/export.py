@@ -140,7 +140,10 @@ def to_safetensors(model: nn.Module, output_path: str | Path) -> Path:
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     state = {k: v.contiguous() for k, v in model.state_dict().items()}
-    save_file(state, str(output_path))
+    import json
+
+    metadata = {"pyjepa": json.dumps(getattr(model, "_pyjepa_config", {}))}
+    save_file(state, str(output_path), metadata=metadata)
     logger.info(f"exported SafeTensors -> {output_path}")
     return output_path
 

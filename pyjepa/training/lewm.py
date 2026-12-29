@@ -110,7 +110,7 @@ def prediction_errors(model, z, actions, history, steps):
     from ..models.lewm import unroll
 
     if z.size(1) != history + steps:
-        raise ValueError("Set trajectory window = history_size + num_preds")
+        raise ValueError("Set trajectory window = history_size + num_preds (e.g. 3 + 4 = 7)")
     pred = unroll(model, z[:, :history], actions, history, steps, include_context=True)
     return (pred - z[:, 1:]).square().mean(-1)
 

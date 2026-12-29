@@ -110,7 +110,10 @@ class Experiment:
 
     def save(self, path) -> None:
         """Export architecture and weights, without optimizer or training state."""
-        torch.save({"config": self.config, "weights": self.model.state_dict()}, path)
+        payload = {"config": self.config, "weights": self.model.state_dict()}
+        if hasattr(self.model, "filter_noise"):
+            payload["filter_noise"] = self.model.filter_noise
+        torch.save(payload, path)
 
     @classmethod
     def load(cls, path) -> "Experiment":
@@ -121,6 +124,8 @@ class Experiment:
             config.setdefault("projector_norm", "layer" if config["kind"] == "lewm" else None)
         experiment = cls(**config)
         experiment.model.load_state_dict(data["weights"])
+        if "filter_noise" in data:
+            experiment.model.filter_noise = data["filter_noise"]
         return experiment
 
     def summary(self) -> dict:

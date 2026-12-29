@@ -540,6 +540,7 @@ class BaseTrainer:
     def state_dict(self) -> dict:
         return {
             "model": _unwrap(self.model).state_dict(),
+            "build": _build_options(_unwrap(self.model)),
             "epoch": self.state.epoch,
             "completed_epochs": self.state.epoch,
             "step": self.state.step,
@@ -620,3 +621,13 @@ class _Objective(nn.Module):
 
     def forward(self, batch):
         return self.step(batch)
+
+
+def _build_options(model):
+    """Checkpoints must remain weights-only loadable for custom factories."""
+    import json
+
+    try:
+        return json.loads(json.dumps(getattr(model, "_pyjepa_config", None)))
+    except (TypeError, ValueError):
+        return None
