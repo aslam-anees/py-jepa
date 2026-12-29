@@ -224,3 +224,7 @@ def test_stream():
     assert not torch.equal(first, policy({}))
     policy.reset()
     torch.testing.assert_close(first, policy({}))
+
+
+def test_dist_alias():
+    assert pj.utils.AllReduce is pj.distributed.AllReduce

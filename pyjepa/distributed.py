@@ -25,14 +25,15 @@ import torch
 import torch.distributed as dist
 import torch.nn as nn
 
-from .utils.logging import get_logger
+import logging
 
-logger = get_logger()
+logger = logging.getLogger("pyjepa")
 
 
 # ---------------------------------------------------------------------------
 # Environment + init
 # ---------------------------------------------------------------------------
+
 
 def is_dist_available() -> bool:
     """True if torch.distributed is built into this wheel."""
@@ -81,8 +82,7 @@ def init(backend: Optional[str] = None) -> None:
     if torch.cuda.is_available():
         torch.cuda.set_device(local_rank())
     logger.info(
-        f"distributed initialized: rank={rank()}/{world_size()} "
-        f"local_rank={local_rank()} backend={backend}"
+        f"distributed initialized: rank={rank()}/{world_size()} local_rank={local_rank()} backend={backend}"
     )
 
 
@@ -94,6 +94,7 @@ def shutdown() -> None:
 # ---------------------------------------------------------------------------
 # Wrap model
 # ---------------------------------------------------------------------------
+
 
 def wrap(
     model: nn.Module,
@@ -113,6 +114,7 @@ def wrap(
 
     if strategy == "ddp":
         from torch.nn.parallel import DistributedDataParallel as DDP
+
         device_ids = [local_rank()] if torch.cuda.is_available() else None
         return DDP(
             model,
@@ -125,9 +127,7 @@ def wrap(
         try:
             from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
         except ImportError as e:
-            raise ImportError(
-                "FSDP not available in this torch build."
-            ) from e
+            raise ImportError("FSDP not available in this torch build.") from e
         return FSDP(model, **kwargs)
 
     raise ValueError(f"Unknown strategy: {strategy!r}. Use 'ddp' or 'fsdp'.")
@@ -137,8 +137,7 @@ def all_reduce_mean(value: float) -> float:
     """Average a scalar across ranks (for logging)."""
     if not is_initialized():
         return value
-    t = torch.tensor(value, dtype=torch.float32,
-                     device="cuda" if torch.cuda.is_available() else "cpu")
+    t = torch.tensor(value, dtype=torch.float32, device="cuda" if torch.cuda.is_available() else "cpu")
     dist.all_reduce(t, op=dist.ReduceOp.SUM)
     return float(t.item() / world_size())
 
@@ -146,3 +145,27 @@ def all_reduce_mean(value: float) -> float:
 def barrier() -> None:
     if is_initialized():
         dist.barrier()
+
+
+def init_distributed(backend=None):
+    """Initialize under torchrun and return world size and rank."""
+    if int(os.environ.get("WORLD_SIZE", "1")) > 1:
+        init(backend)
+    return world_size(), rank()
+
+
+class AllReduce(torch.autograd.Function):
+    """SUM-then-AVERAGE all-reduce that is a no-op outside distributed."""
+
+    @staticmethod
+    def forward(ctx, x: torch.Tensor) -> torch.Tensor:
+        if not is_initialized():
+            return x
+        x = x.clone()
+        dist.all_reduce(x, op=dist.ReduceOp.SUM)
+        x.div_(world_size())
+        return x
+
+    @staticmethod
+    def backward(ctx, grad: torch.Tensor) -> torch.Tensor:
+        return grad
