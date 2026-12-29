@@ -52,7 +52,7 @@ def test_doctor(capsys):
 
 
 def test_world_tools():
-    from benchmarks.baselines import compare
+    from pyjepa.baselines import compare
 
     run = pj.JEPA(
         "lewm", encoder="vit_micro", img_size=32, patch_size=8, action_dim=2, pred_depth=1, emb_dim=64

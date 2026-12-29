@@ -154,3 +154,8 @@ def test_monitor_short(tmp_path):
     rows = [json.loads(r) for r in (tmp_path / "metrics.jsonl").read_text().splitlines()]
     health = {r["name"]: r["value"] for r in rows if r["step"] and r["split"] == "health"}
     assert health["low_rank"] and "std/median" in health and len(health) < 20
+
+
+def test_baselines():
+    run = pj.JEPA("temporal")
+    assert "copy_last" in run.evaluate(torch.randn(8, 6, 1))

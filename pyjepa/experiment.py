@@ -240,14 +240,36 @@ class Experiment:
             self.model.eval()
             total = {}
             count = 0
+            baseline = {}
             for batch in make_loader(self, data, batch_size, False):
-                out = self.training_step(to_device(batch, next(self.model.parameters()).device))
+                batch = to_device(batch, next(self.model.parameters()).device)
+                out = self.training_step(batch)
+                if self.kind in ("temporal", "lewm"):
+                    from .baselines import compare
+
+                    n = len(batch["pixels"]) if isinstance(batch, dict) else len(batch)
+                    if n > 1:
+                        scores = compare(self, batch)
+                        for key in ("model", "mean", "copy_last", "shuffled_actions"):
+                            if key in scores:
+                                baseline[key] = baseline.get(key, 0) + scores[key] * n
+                        baseline["count"] = baseline.get("count", 0) + n
                 for k, v in out.items():
                     total[k] = total.get(k, 0) + v
                 count += 1
             if not count:
                 raise ValueError("No evaluation batches")
-            return {k: float(v / count) for k, v in total.items()}
+            result = {k: float(v / count) for k, v in total.items()}
+            if baseline:
+                import warnings
+
+                size = baseline.pop("count")
+                result.update({k: v / size for k, v in baseline.items()})
+                if result["model"] >= min(result["copy_last"], result["mean"]):
+                    warnings.warn("Model did not beat both copy-last and mean baselines.", stacklevel=2)
+                if result.get("shuffled_actions", float("inf")) <= result["model"] * 1.01:
+                    warnings.warn("Shuffling actions barely affected error. Check alignment.", stacklevel=2)
+            return result
         finally:
             for module, mode in modes.items():
                 module.training = mode
