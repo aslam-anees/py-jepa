@@ -173,3 +173,10 @@ def test_fresh(tmp_path):
     (d / "metrics.jsonl").touch()
     pj.JEPA("temporal").fit(torch.rand(4, 6, 1), output_dir=d, device="cpu")
     assert (tmp_path / "run-2" / "metrics.jsonl").exists()
+
+
+def test_monitor_config():
+    cfg = pj.TrainConfig(monitor="val/loss", mode="max")
+    trainer = type("Engine", (), dict(config=cfg))()
+    pj.Checkpoint().configure(trainer)
+    assert cfg.monitor == "val/loss" and cfg.mode == "max"

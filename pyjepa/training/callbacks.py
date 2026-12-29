@@ -65,16 +65,19 @@ class EarlyStopping(Callback):
 class Checkpoint(Callback):
     """Configure best/last checkpoints. The engine performs rank-zero writes."""
 
-    def __init__(self, monitor=None, mode="min", every=1):
-        if mode not in ("min", "max") or every < 1:
+    def __init__(self, monitor=None, mode=None, every=None):
+        if mode not in (None, "min", "max") or (every is not None and every < 1):
             raise ValueError("Invalid checkpoint mode or interval")
         self.monitor, self.mode, self.every = monitor, mode, every
 
     def configure(self, trainer):
-        trainer.config.monitor = self.monitor
-        trainer.config.mode = self.mode
-        trainer.config.save_every_epochs = self.every
-        trainer.best_metric = float("inf") if self.mode == "min" else -float("inf")
+        if self.monitor is not None:
+            trainer.config.monitor = self.monitor
+        if self.mode is not None:
+            trainer.config.mode = self.mode
+        if self.every is not None:
+            trainer.config.save_every_epochs = self.every
+        trainer.best_metric = float("inf") if trainer.config.mode == "min" else -float("inf")
 
 
 def link_checkpoint(source: Path, name: str):
