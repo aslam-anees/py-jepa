@@ -186,3 +186,20 @@ def test_sync():
     import inspect
 
     assert "finite.item()" not in inspect.getsource(pj.BaseTrainer.backward_step)
+
+
+def test_ascii_logs(tmp_path):
+    import os, subprocess, sys
+
+    script = (
+        'import pyjepa,torch; pyjepa.JEPA("temporal").fit(torch.randn(4,6,1), device="cpu",output_dir='
+        + repr(str(tmp_path))
+        + ")"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        check=True,
+        env={**os.environ, "PYTHONIOENCODING": "ascii"},
+    )
+    assert b"UnicodeEncodeError" not in result.stderr

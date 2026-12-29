@@ -78,7 +78,7 @@ def to_onnx(
         dynamic_axes=dynamic_axes,
         do_constant_folding=True,
     )
-    logger.info(f"exported ONNX → {output_path}  ({output_path.stat().st_size / 1024 / 1024:.1f} MB)")
+    logger.info(f"exported ONNX -> {output_path}  ({output_path.stat().st_size / 1024 / 1024:.1f} MB)")
     return output_path
 
 
@@ -119,7 +119,7 @@ def to_torchscript(
         scripted = torch.jit.script(model)
         scripted.save(str(output_path))
 
-    logger.info(f"exported TorchScript ({method}) → {output_path}")
+    logger.info(f"exported TorchScript ({method}) -> {output_path}")
     return output_path
 
 
@@ -141,7 +141,7 @@ def to_safetensors(model: nn.Module, output_path: str | Path) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     state = {k: v.contiguous() for k, v in model.state_dict().items()}
     save_file(state, str(output_path))
-    logger.info(f"exported SafeTensors → {output_path}")
+    logger.info(f"exported SafeTensors -> {output_path}")
     return output_path
 
 
@@ -180,5 +180,5 @@ def to_coreml(
     )
     output_path = Path(output_path)
     mlmodel.save(str(output_path))
-    logger.info(f"exported CoreML → {output_path}")
+    logger.info(f"exported CoreML -> {output_path}")
     return output_path

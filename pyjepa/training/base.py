@@ -360,7 +360,7 @@ class BaseTrainer:
             if hasattr(self, "wd_scheduler"):
                 self.wd_scheduler.T_max = total
             self.ema.schedule.total = total
-        logger.info(f"Schedule • {total} optimizer steps • {warmup} warmup • peak LR {options.lr:g}")
+        logger.info(f"Schedule | {total} optimizer steps | {warmup} warmup | peak LR {options.lr:g}")
 
     def _flush(self, rows, split):
         # Batch scalar transfer and distributed reduction at logging boundaries.
@@ -446,7 +446,7 @@ class BaseTrainer:
         summary = self.metrics.summary()
         self.recorder.record(self, "train", summary)
         if self.primary:
-            logger.info(f"{label} • loss {summary.get('loss', float('nan')):.5g}")
+            logger.info(f"{label} | loss {summary.get('loss', float('nan')):.5g}")
 
     @torch.no_grad()
     def _validate(self, loader):
@@ -525,7 +525,7 @@ class BaseTrainer:
             state.update(extra)
         path = self.ckpt.save(state, step=self.state.step)
         link_checkpoint(self.ckpt.latest_path, "last.pt")
-        logger.info(f"saved checkpoint → {path}")
+        logger.info(f"saved checkpoint -> {path}")
         return path
 
     def _components(self):
