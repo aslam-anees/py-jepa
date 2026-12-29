@@ -17,8 +17,8 @@ from .base import BaseTrainer, TrainConfig
 @dataclass
 class LeWMConfig:
     lr: float = 1e-4
-    start_lr: float = 1e-5
-    final_lr: float = 1e-6
+    start_lr: Optional[float] = None
+    final_lr: Optional[float] = None
     weight_decay: float = 0.05
     warmup_epochs: int = 5
     history_size: int = 3
@@ -53,9 +53,13 @@ class LeWMTrainer(BaseTrainer):
         self.scheduler = WarmupCosineSchedule(
             self.optimizer,
             warmup_steps=lewm_config.warmup_epochs * iterations_per_epoch,
-            start_lr=lewm_config.start_lr,
+            start_lr=min(lewm_config.lr, lewm_config.start_lr)
+            if lewm_config.start_lr is not None
+            else 0.1 * lewm_config.lr,
             ref_lr=lewm_config.lr,
-            final_lr=lewm_config.final_lr,
+            final_lr=min(lewm_config.lr, lewm_config.final_lr)
+            if lewm_config.final_lr is not None
+            else 0.01 * lewm_config.lr,
             T_max=total_steps,
         )
         self._samples = []

@@ -25,6 +25,7 @@ class WarmupCosineSchedule:
         final_lr: float = 0.0,
     ) -> None:
         self.optimizer = optimizer
+        self.scales = None
         self.start_lr = start_lr
         self.ref_lr = ref_lr
         self.final_lr = final_lr
@@ -43,8 +44,9 @@ class WarmupCosineSchedule:
                 1.0 + math.cos(math.pi * progress)
             )
             new_lr = max(self.final_lr, new_lr)
-        for group in self.optimizer.param_groups:
-            group["lr"] = new_lr
+        new_lr = min(new_lr, self.ref_lr)
+        for i, group in enumerate(self.optimizer.param_groups):
+            group["lr"] = new_lr if self.scales is None else new_lr * self.scales[i]
         return new_lr
 
     def state_dict(self) -> dict:

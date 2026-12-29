@@ -31,8 +31,8 @@ from .base import BaseTrainer, TrainConfig
 @dataclass
 class IJEPAConfig:
     lr: float = 1e-3
-    start_lr: float = 2e-4
-    final_lr: float = 1e-6
+    start_lr: Optional[float] = None
+    final_lr: Optional[float] = None
     weight_decay: float = 0.04
     final_weight_decay: float = 0.4
     warmup_epochs: int = 15
@@ -69,9 +69,13 @@ class IJEPATrainer(BaseTrainer):
         self.scheduler = WarmupCosineSchedule(
             self.optimizer,
             warmup_steps=int(ijepa_config.warmup_epochs * ipe),
-            start_lr=ijepa_config.start_lr,
+            start_lr=min(ijepa_config.lr, ijepa_config.start_lr)
+            if ijepa_config.start_lr is not None
+            else 0.2 * ijepa_config.lr,
             ref_lr=ijepa_config.lr,
-            final_lr=ijepa_config.final_lr,
+            final_lr=min(ijepa_config.lr, ijepa_config.final_lr)
+            if ijepa_config.final_lr is not None
+            else 0.001 * ijepa_config.lr,
             T_max=total_steps,
         )
         self.wd_scheduler = CosineWDSchedule(

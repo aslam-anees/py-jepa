@@ -97,3 +97,22 @@ def test_history_error():
     e = prediction_errors(model, z, a, 3, 1).mean(0)
     print(e.detach().tolist())
     assert e[0] < 2 * e[2]
+
+
+def test_peak(tmp_path):
+    m = pj.JEPA("ijepa", **small)
+    opt = torch.optim.AdamW(m.model.parameters(), lr=3e-5)
+    values = []
+    m.fit(
+        torch.randn(6, 3, 32, 32),
+        batch_size=2,
+        optimizer=opt,
+        on_step=lambda t, r: values.append(r["lr"]),
+        output_dir=tmp_path,
+        device="cpu",
+    )
+    assert max(values) == 3e-5
+    trainer = pj.Trainer(m, lr=1e-5, epochs=200, device="cpu", output_dir=tmp_path / "small")
+    engine = pj.IJEPATrainer(m.model, trainer.config, pj.IJEPAConfig(lr=1e-5))
+    engine._schedule([0])
+    assert max(engine.scheduler.step() for _ in range(200)) <= 1e-5

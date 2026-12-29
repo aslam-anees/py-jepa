@@ -126,6 +126,12 @@ class Trainer:
                 val_loader, (Dataset, DataLoader, dict, str, Path, torch.Tensor)
             ):
                 val_loader = make_loader(self.run, val_loader, batch_size, False, collate_fn)
+        if self.optimizer is not None:
+            self.lr = max(float(g["lr"]) for g in self.optimizer.param_groups)
+            if self.objective is not None:
+                from dataclasses import replace
+
+                self.objective = replace(self.objective, lr=self.lr)
         params = dict(lr=self.lr, weight_decay=self.weight_decay)
         if isinstance(self.model, IJEPA):
             if not 0 < self.mask_ratio < 1:
@@ -140,9 +146,13 @@ class Trainer:
             engine = ObjectiveTrainer(self.model, self.config, **params)
         if self.optimizer is not None:
             engine.optimizer = self.optimizer
-            for key in ("scheduler", "wd_scheduler"):
-                if hasattr(engine, key):
-                    getattr(engine, key).optimizer = self.optimizer
+            if hasattr(engine, "scheduler"):
+                engine.scheduler.optimizer = self.optimizer
+                engine.scheduler.scales = [
+                    float(g["lr"]) / self.lr if self.lr else 0 for g in self.optimizer.param_groups
+                ]
+            if hasattr(engine, "wd_scheduler"):
+                del engine.wd_scheduler
         self.engine = engine
         engine.callbacks = self.callbacks
         engine.data_config = dict(

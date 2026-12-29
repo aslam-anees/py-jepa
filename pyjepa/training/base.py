@@ -337,7 +337,8 @@ class BaseTrainer:
         self.scheduler.warmup_steps = max(1, warmup)
         self.scheduler.T_max = max(1, total - self.scheduler.warmup_steps)
         if hasattr(self, "ema"):
-            self.wd_scheduler.T_max = total
+            if hasattr(self, "wd_scheduler"):
+                self.wd_scheduler.T_max = total
             self.ema.schedule.total = total
         logger.info(f"Schedule • {total} optimizer steps • {warmup} warmup • peak LR {options.lr:g}")
 
