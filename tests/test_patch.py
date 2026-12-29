@@ -50,3 +50,50 @@ def test_blocks_fit():
             for block in mask:
                 for axis in (block % 14, (block // 14) % 14):
                     assert axis.max() - axis.min() + 1 == len(axis.unique())
+
+
+def test_short_history():
+    from pyjepa.training.lewm import prediction_errors
+
+    class M:
+        def predict(self, z, a):
+            return z + a
+
+    z = torch.arange(4).view(1, 4, 1).float()
+    a = torch.ones_like(z)
+    a[:, 0] += 1
+    assert prediction_errors(M(), z, a, 3, 1).mean() > 0
+
+
+def test_history_error():
+    from pyjepa.training.lewm import prediction_errors
+
+    torch.manual_seed(1)
+
+    class Linear(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w = nn.Linear(2, 1)
+
+        def predict(self, z, a):
+            return self.w(torch.cat([z, a], -1))
+
+    model = Linear()
+
+    def samples():
+        a = torch.randn(512, 4, 1)
+        z = [torch.randn(512, 1)]
+        for u in a[:, :3].unbind(1):
+            z.append(0.7 * z[-1] + u + 0.1 * torch.randn_like(u))
+        return torch.stack(z, 1), a
+
+    opt = torch.optim.Adam(model.parameters(), lr=0.06)
+    z, a = samples()
+    for _ in range(150):
+        opt.zero_grad()
+        prediction_errors(model, z, a, 3, 1).mean().backward()
+        opt.step()
+    z, a = samples()
+    e = prediction_errors(model, z, a, 3, 1).mean(0)
+    print(e.detach().tolist())
+    assert e[0] < 2 * e[2]

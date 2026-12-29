@@ -107,8 +107,8 @@ def prediction_errors(model, z, actions, history, steps):
 
     if z.size(1) != history + steps:
         raise ValueError("Set trajectory window = history_size + num_preds")
-    pred = unroll(model, z[:, :history], actions, history, steps)
-    return (pred - z[:, history:]).square().mean(-1)
+    pred = unroll(model, z[:, :history], actions, history, steps, include_context=True)
+    return (pred - z[:, 1:]).square().mean(-1)
 
 
 def world_loss(model, batch, cfg, regularizer):

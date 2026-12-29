@@ -197,6 +197,14 @@ class LeWM(JointModel):
             pixels = pixels[:, 0]
         z = self.encode({"pixels": pixels})["emb"]
         past = info.get("past_actions", info.get("action"))
+        if past is None and z.size(1) > 1:
+            import warnings
+
+            warnings.warn(
+                "Multiple frames without past_actions. Planning from the latest frame only.",
+                UserWarning,
+                stacklevel=2,
+            )
         if past is not None and past.ndim == 4:
             past = past[:, 0]
         if past is not None and past.shape[:2] != (len(z), z.size(1) - 1):
@@ -254,14 +262,15 @@ class LeWM(JointModel):
         return self.criterion({**info, "predicted_emb": self.rollout_latent(info, action_candidates)})
 
 
-def unroll(model, states, controls, history, steps):
+def unroll(model, states, controls, history, steps, *, include_context=False):
     """One control per transition. No teacher forcing after the last observation."""
     if steps < 1 or history < 1 or controls.size(1) < states.size(1) + steps - 1:
         raise ValueError("Need a positive horizon and one action per transition")
     start = states.size(1)
     predictions = []
     for end in range(start, start + steps):
-        current = model.predict(states[:, -history:], controls[:, max(0, end - history) : end])[:, -1:]
-        predictions.append(current)
+        trajectory = model.predict(states[:, -history:], controls[:, max(0, end - history) : end])
+        current = trajectory[:, -1:]
+        predictions.append(trajectory if include_context and end == start else current)
         states = torch.cat([states[:, -history:], current], 1)
     return torch.cat(predictions, 1)

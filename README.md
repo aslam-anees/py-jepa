@@ -241,6 +241,7 @@ model.eval()
 # Current observation window and goal image
 info = {
     "pixels": torch.randn(1, 3, 3, 84, 84),   # (B, T_ctx, C, H, W)
+    "past_actions": torch.randn(1, 2, 4),  # transitions between observed frames
     "goal":   torch.randn(1, 1, 3, 84, 84),   # (B, 1, C, H, W)
 }
 

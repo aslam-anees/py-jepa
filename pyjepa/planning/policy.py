@@ -64,7 +64,7 @@ class WorldModelPolicy:
         self.cfg = config
         self.process = process or {}
         self.transform = transform or {}
-        self._last_actions: Optional[torch.Tensor] = None
+        self.reset()
 
     def _apply_transform(self, info: dict) -> dict:
         out = {}
@@ -88,14 +88,27 @@ class WorldModelPolicy:
     def __call__(self, info: dict) -> torch.Tensor:
         info = self._apply_transform(info)
         info = self._apply_process(info)
+        frames = info.get("pixels")
+        past = info.get("past_actions", info.get("action"))
+        if frames is not None and frames.ndim == 5 and frames.size(1) > 1:
+            need = frames.size(1) - 1
+            if past is None and self._history is not None and self._history.size(1) >= need:
+                info["past_actions"] = self._history[:, -need:]
         init = self._last_actions
         actions = self.solver(self.model, info, action_init=init)
         # Cache last plan, shifted by one step (warm-start)
         n = min(self.cfg.action_block, actions.size(-2))
         tail = actions[..., -1:, :].expand_as(actions[..., :n, :])
         self._last_actions = torch.cat([actions[..., n:, :], tail], -2)
-        return actions[..., :n, :]
+        executed = actions[..., :n, :]
+        recorded = executed.reshape(-1, n, actions.size(-1))
+        prev = past if past is not None else self._history
+        if prev is not None:
+            recorded = torch.cat((prev.to(recorded), recorded), 1)
+        self._history = recorded[:, -getattr(self.model, "history_size", 3) :].clone()
+        return executed
 
     def reset(self):
         """Forget the previous episode's warm start."""
         self._last_actions = None
+        self._history = None
