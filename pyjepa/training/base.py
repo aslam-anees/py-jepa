@@ -387,6 +387,7 @@ class BaseTrainer:
                 if self._first:
                     self._divisor = min(limit, length - index) if length is not None else 1
                     sums = {}
+                self.last_batch = index + 1 == length
                 self._last = index % limit == self._divisor - 1
                 self.batch = to_device(batch, self.device)
                 if self.state.step == 0 and self._first:
@@ -470,6 +471,9 @@ class BaseTrainer:
             return None
         scale = self.scaler.get_scale() if self.scaler.is_enabled() else None
         self.scaler.unscale_(self.optimizer)
+        for cb in self.callbacks:
+            if hasattr(cb, "before_clip"):
+                cb.before_clip(self)
         norm = self.clip_grads(self.model.parameters())
         self.scaler.step(self.optimizer)
         self.scaler.update()

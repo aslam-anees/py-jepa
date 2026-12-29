@@ -39,6 +39,7 @@ def embedding_stats(features: torch.Tensor, *, per_dimension=False, projected=Fa
         std=std.tolist(),
         mean_std=float(x.std(0, unbiased=False).mean()),
         effective_rank=rank,
+        low_rank=rank < 0.1 * min(len(x) - 1, x.shape[1]),
         collapsed=bool(reason),
         reason=reason,
     )

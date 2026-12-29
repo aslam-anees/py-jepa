@@ -130,3 +130,27 @@ def test_uint8():
 
 def test_act():
     assert hasattr(pj.WorldModelPolicy, "act")
+
+
+def test_monitor_short(tmp_path):
+    import json
+
+    class Custom(nn.Linear):
+        def encode(self, x):
+            return self(x)
+
+        def training_step(self, x):
+            return {"loss": self(x).square().mean() * 100}
+
+    trainer = pj.Trainer(
+        Custom(2, 64),
+        epochs=1,
+        device="cpu",
+        output_dir=tmp_path,
+        grad_clip=0.001,
+        callbacks=[pj.CollapseMonitor()],
+    )
+    trainer.fit([torch.randn(64, 2)])
+    rows = [json.loads(r) for r in (tmp_path / "metrics.jsonl").read_text().splitlines()]
+    health = {r["name"]: r["value"] for r in rows if r["step"] and r["split"] == "health"}
+    assert health["low_rank"] and "std/median" in health and len(health) < 20

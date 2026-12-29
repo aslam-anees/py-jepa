@@ -157,7 +157,19 @@ class CollapseMonitor(Callback):
         self.every, self.max_samples = every, max_samples
         self.warned = False
 
+    def before_clip(self, trainer):
+        self.norms = {}
+        if not trainer.primary or ((trainer.state.step + 1) % self.every and not trainer.last_batch):
+            return
+        modules = dict(trainer.model.named_children()) or {"model": trainer.model}
+        for name, module in modules.items():
+            norms = [p.grad.detach().float().norm() for p in module.parameters() if p.grad is not None]
+            if norms:
+                self.norms["grad/" + name] = torch.stack(norms).norm()
+
     def check_initial(self, trainer):
+        self.norms = {}
+        self.rank_warned = False
         self.on_step_end(trainer, {})
 
     @torch.no_grad()
@@ -168,7 +180,7 @@ class CollapseMonitor(Callback):
         from ..explain import evaluating
         from .ijepa import _extract_pixels
 
-        if trainer.state.step % self.every or not trainer.primary:
+        if (trainer.state.step % self.every and not trainer.last_batch) or not trainer.primary:
             return
         model = trainer.model
         batch = trainer.batch
@@ -187,22 +199,29 @@ class CollapseMonitor(Callback):
                     return
                 z = model.projector(model.embed(x))
             else:
-                z = model.encoder(x)
+                encode = getattr(model, "encode", None) or model.encoder
+                z = encode(x)
                 if z.ndim == 3:
                     z = z.mean(1)
             report = embedding_stats(z, per_dimension=True, projected=isinstance(model, (LeWM, LeJEPA)))
             if hasattr(model, "target_encoder"):
                 target = model.target_encoder(x).mean(1)
                 report["target_distance"] = float((target - z).square().mean().sqrt())
-        for name, module in model.named_children():
-            norms = [p.grad.detach().float().norm() for p in module.parameters() if p.grad is not None]
-            if norms:
-                report["grad/" + name] = float(torch.stack(norms).norm())
+        report.update({k: float(v) for k, v in self.norms.items() if torch.isfinite(v)})
+        if report.get("low_rank") and not self.rank_warned:
+            import warnings
+
+            warnings.warn(
+                "Low rank: features use under 10% of available dimensions.", RuntimeWarning, stacklevel=2
+            )
+            self.rank_warned = True
         if not report["finite"]:
             raise FloatingPointError("Non-finite encoder outputs")
         if "std" in report:
             values = report.pop("std")
-            report.update({f"std/{i}": v for i, v in enumerate(values)})
+            from statistics import median
+
+            report.update({"std/min": min(values), "std/median": median(values), "std/max": max(values)})
         report.pop("output_shape")
         trainer.recorder.record(trainer, "health", report)
         if not trainer.state.step and report.get("collapsed"):
