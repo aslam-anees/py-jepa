@@ -209,12 +209,32 @@ class BaseTrainer:
             if not self.ckpt.latest_path.exists():
                 raise FileNotFoundError(f"No checkpoint to resume in {self.config.output_dir}")
             self._maybe_resume()
-        elif not self.state.step and any(
-            (self.ckpt.root / name).exists() for name in ("ckpt-latest.pt", "metrics.csv", "metrics.jsonl")
-        ):
-            raise FileExistsError(
-                f"Existing run in {self.ckpt.root}. Choose a fresh output_dir or set resume=True."
-            )
+        elif not self.state.step:
+            path = self.ckpt.root
+            if self.primary and any(
+                (path / name).exists()
+                for name in ("ckpt-latest.pt", "metrics.csv", "metrics.jsonl", "config.yaml")
+            ):
+                number = 2
+                while True:
+                    candidate = path.with_name(f"{path.name}-{number}")
+                    try:
+                        candidate.mkdir()
+                        path = candidate
+                        break
+                    except FileExistsError:
+                        number += 1
+                logger.info("Existing run preserved. Writing to %s", path)
+            if self.distributed:
+                paths = [str(path)]
+                dist.broadcast_object_list(paths, src=0)
+                path = Path(paths[0])
+            if path != self.ckpt.root:
+                self.config.output_dir = str(path)
+                self.ckpt = CheckpointManager(path, keep_last=self.config.keep_last_ckpts)
+                if self.primary:
+                    self.metrics._csv_path = path / "metrics.csv"
+        self.state.extra["output_dir"] = str(self.ckpt.root)
 
         total_params = sum(p.numel() for p in self.model.parameters())
         model_name = _unwrap(self.model).__class__.__name__

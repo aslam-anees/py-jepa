@@ -84,8 +84,8 @@ def test_schedule_and_conflict(tmp_path):
     assert all(a[0] >= b[0] for a, b in zip(values, values[1:]))
     assert (tmp_path / "ckpt-best.pt").exists()
     assert "val" in (tmp_path / "metrics.csv").read_text()
-    with pytest.raises(FileExistsError):
-        pj.Experiment(**SMALL).fit(x, device="cpu", output_dir=tmp_path)
+    state = pj.Experiment(**SMALL).fit(x, device="cpu", output_dir=tmp_path)
+    assert state.extra["output_dir"] == str(tmp_path) + "-2"
 
 
 def test_frameskip(tmp_path):

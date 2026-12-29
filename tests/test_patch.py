@@ -165,3 +165,11 @@ def test_default_blocks():
     m = pj.JEPA("ijepa", **small).model
     _, _, blocks = m.prepare_batch(torch.randn(8, 3, 32, 32))
     assert len(blocks) == 4
+
+
+def test_fresh(tmp_path):
+    d = tmp_path / "run"
+    d.mkdir()
+    (d / "metrics.jsonl").touch()
+    pj.JEPA("temporal").fit(torch.rand(4, 6, 1), output_dir=d, device="cpu")
+    assert (tmp_path / "run-2" / "metrics.jsonl").exists()
