@@ -15,12 +15,18 @@ They are designed to plug into :class:`pyjepa.BaseTrainer`'s ``on_step`` /
 from __future__ import annotations
 
 import csv
+import warnings
 from pathlib import Path
 from typing import Any, Optional
 
 
 class _BaseLogger:
     """Common no-op base. Subclasses override."""
+    def _warn(self,error):
+        if not getattr(self,"_warned",False):
+            warnings.warn(f"{type(self).__name__} failed: {error}",RuntimeWarning,stacklevel=3)
+            self._warned=True
+
     def log(self, metrics: dict, step: Optional[int] = None) -> None: ...
     def log_hparams(self, params: dict) -> None: ...
     def close(self) -> None: ...
@@ -121,14 +127,14 @@ class TensorboardLogger(_BaseLogger):
         for k, v in metrics.items():
             try:
                 self.writer.add_scalar(k, float(v), step or 0)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn(exc)
 
     def log_hparams(self, params: dict) -> None:
         try:
             self.writer.add_hparams(params, {})
-        except Exception:
-            pass
+        except Exception as exc:
+            self._warn(exc)
 
     def close(self) -> None:
         self.writer.close()
@@ -154,8 +160,8 @@ class MLflowLogger(_BaseLogger):
         for k, v in metrics.items():
             try:
                 self.mlflow.log_metric(k, float(v), step=step)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn(exc)
 
     def log_hparams(self, params: dict) -> None:
         for k, v in params.items():
@@ -179,19 +185,19 @@ class MultiLogger(_BaseLogger):
         for lg in self.loggers:
             try:
                 lg.log(metrics, step=step)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn(exc)
 
     def log_hparams(self, params: dict) -> None:
         for lg in self.loggers:
             try:
                 lg.log_hparams(params)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn(exc)
 
     def close(self) -> None:
         for lg in self.loggers:
             try:
                 lg.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn(exc)

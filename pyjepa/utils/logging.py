@@ -144,18 +144,18 @@ class MetricTracker:
         if self.global_step % max(1, self.log_every) == 0:
             self.log_line(stage="step")
 
-    def _csv_append(self, row: dict[str, float]) -> None:
+    def _csv_append(self, row: dict[str, float], split="train") -> None:
         keys = list(row.keys())
         if self._csv_writer is None:
             self._csv_path.parent.mkdir(parents=True, exist_ok=True)
             self._csv_fh = self._csv_path.open("a", newline="")
             self._csv_writer = csv.writer(self._csv_fh)
-            self._csv_keys = ["step", "wall"] + keys
+            self._csv_keys = ["step", "wall","split"] + keys
             if self._csv_fh.tell() == 0:
                 self._csv_writer.writerow(self._csv_keys)
         self._csv_writer.writerow(
-            [self.global_step, f"{time.time() - self.start_time:.2f}"]
-            + [f"{row.get(k, ''):.6g}" if isinstance(row.get(k), float) else str(row.get(k, "")) for k in self._csv_keys[2:]]
+            [self.global_step, f"{time.time() - self.start_time:.2f}",split]
+            + [f"{row.get(k, ''):.6g}" if isinstance(row.get(k), float) else str(row.get(k, "")) for k in self._csv_keys[3:]]
         )
         self._csv_fh.flush()
 

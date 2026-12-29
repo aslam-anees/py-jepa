@@ -39,11 +39,15 @@ class TrajectoryDataset(Dataset):
         frameskip: int = 1,
         transform: Optional[Callable] = None,
         keys: Optional[Sequence[str]] = None,
+        action_mode: str = "stack",
     ) -> None:
         if not episodes:
             raise ValueError("episodes must be non-empty")
         self.episodes = list(episodes)
         self.window = window
+        if window<1 or frameskip<1 or action_mode not in ("stack","sum"):
+            raise ValueError("Use positive window, frameskip and action_mode stack or sum")
+        self.action_mode=action_mode
         self.frameskip = frameskip
         self.span = window * frameskip
         self.transform = transform
@@ -65,8 +69,7 @@ class TrajectoryDataset(Dataset):
         sample: dict[str, torch.Tensor] = {}
         for k in self.keys:
             arr = ep[k]
-            sl = arr[start : start + self.span : self.frameskip]
-            sample[k] = torch.from_numpy(np.ascontiguousarray(sl))
+            sample[k]=_slice(arr,k,start,self.span,self.frameskip,self.action_mode)
         if self.transform is not None:
             sample = self.transform(sample)
         return sample
@@ -90,6 +93,7 @@ class HDF5TrajectoryDataset(Dataset):
         keys_to_cache: Sequence[str] = ("action", "state", "episode_idx", "step_idx"),
         transform: Optional[Callable] = None,
         keys: Optional[Sequence[str]] = None,
+        action_mode: str = "stack",
     ) -> None:
         try:
             import h5py
@@ -98,6 +102,9 @@ class HDF5TrajectoryDataset(Dataset):
 
         self.path = Path(path)
         self.window = window
+        if window<1 or frameskip<1 or action_mode not in ("stack","sum"):
+            raise ValueError("Use positive window, frameskip and action_mode stack or sum")
+        self.action_mode=action_mode
         self.frameskip = frameskip
         self.span = window * frameskip
         self.transform = transform
@@ -106,24 +113,16 @@ class HDF5TrajectoryDataset(Dataset):
             self.column_names = list(f.keys())
             self.keys = list(keys) if keys is not None else list(self.column_names)
             self._cache: dict[str, np.ndarray] = {}
-            for k in keys_to_cache:
+            for k in set(keys_to_cache)|{"ep_idx","episode_idx"}:
                 if k in f:
                     self._cache[k] = f[k][:]
 
-        # Build valid (start_idx,) index using episode_idx if present
-        if "episode_idx" in self._cache or "ep_idx" in self._cache:
-            ep_key = "episode_idx" if "episode_idx" in self._cache else "ep_idx"
-            ep_arr = self._cache[ep_key]
-            self._valid_starts: list[int] = []
-            n = len(ep_arr)
-            for start in range(n - self.span + 1):
-                if ep_arr[start] == ep_arr[start + self.span - 1]:
-                    self._valid_starts.append(start)
-        else:
-            with h5py.File(self.path, "r") as f:
-                first_key = self.column_names[0]
-                n = f[first_key].shape[0]
-            self._valid_starts = list(range(0, n - self.span + 1))
+        ids=self._cache.get("episode_idx",self._cache.get("ep_idx"))
+        if ids is None:
+            raise ValueError("Expected episode_idx or ep_idx. Add a constant ID for a single episode.")
+        ids=ids.reshape(-1)
+        bounds=np.r_[0,np.flatnonzero(ids[1:]!=ids[:-1])+1,len(ids)]
+        self._valid_starts=[i for a,b in zip(bounds,bounds[1:]) for i in range(a,b-self.span+1)]
 
         self._h5: Optional["h5py.File"] = None
 
@@ -143,11 +142,8 @@ class HDF5TrajectoryDataset(Dataset):
         end = start + self.span
         sample: dict[str, torch.Tensor] = {}
         for k in self.keys:
-            if k in self._cache:
-                arr = self._cache[k][start:end:self.frameskip]
-            else:
-                arr = self._file()[k][start:end:self.frameskip]
-            sample[k] = torch.from_numpy(np.ascontiguousarray(arr))
+            arr=self._cache[k] if k in self._cache else self._file()[k]
+            sample[k]=_slice(arr,k,start,self.span,self.frameskip,self.action_mode)
         if self.transform is not None:
             sample = self.transform(sample)
         return sample
@@ -159,8 +155,16 @@ class HDF5TrajectoryDataset(Dataset):
         return self._file()[name][:]
 
     def __del__(self) -> None:
-        if self._h5 is not None:
+        if getattr(self,"_h5",None) is not None:
             try:
                 self._h5.close()
             except Exception:
                 pass
+
+def _slice(array,key,start,span,stride,mode):
+    actions=key in ("action","actions") and stride>1
+    data=array[start:start+span:1 if actions else stride]
+    if actions:
+        data=data.reshape(span//stride,stride,-1)
+        data=data.sum(1) if mode=="sum" else data.reshape(span//stride,-1)
+    return torch.from_numpy(np.ascontiguousarray(data))

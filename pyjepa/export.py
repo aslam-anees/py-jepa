@@ -64,7 +64,7 @@ def to_onnx(
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    model = model.eval().cpu()
+    model = deepcopy(model).eval().cpu()
     example_input = example_input.cpu()
 
     torch.onnx.export(
@@ -104,7 +104,7 @@ def to_torchscript(
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    model = model.eval().cpu()
+    model = deepcopy(model).eval().cpu()
 
     if method == "trace":
         if example_input is None:
@@ -172,7 +172,7 @@ def to_coreml(
             raise ValueError("CoreML export requires example_input or input_shape.")
         example_input = torch.randn(*input_shape)
 
-    model = model.eval().cpu()
+    model = deepcopy(model).eval().cpu()
     traced = torch.jit.trace(model, example_input.cpu(), strict=False)
     mlmodel = ct.convert(
         traced,

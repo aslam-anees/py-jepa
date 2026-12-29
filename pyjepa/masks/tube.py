@@ -7,7 +7,7 @@ masked region forms a temporal tube through the video.
 
 from __future__ import annotations
 
-from multiprocessing import Value
+
 from typing import Iterable, Sequence
 
 import numpy as np
@@ -74,12 +74,9 @@ class _TubeGenerator:
         self.num_patches_spatial = self.height * self.width
         self.num_keep_spatial = int(self.num_patches_spatial * (1.0 - self.ratio))
         self.num_keep = self.num_keep_spatial * self.duration
-        self._itr_counter = Value("i", -1)
 
-    def step(self) -> int:
-        with self._itr_counter.get_lock():
-            self._itr_counter.value += 1
-            return self._itr_counter.value
+    def step(self):
+        """Compatibility hook. Randomness comes from the worker RNG."""
 
     def __call__(self, batch_size: int):
         masks_enc, masks_pred = [], []

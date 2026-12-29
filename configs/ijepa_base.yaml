@@ -33,7 +33,7 @@ training:
   log_every: 50               # steps between metric logs
   save_every_epochs: 10
   keep_last_ckpts: 3
-  resume: true                # auto-resume from last checkpoint if present
+  resume: false                # auto-resume from last checkpoint if present
 
   # Optimizer
   lr: 1.0e-3

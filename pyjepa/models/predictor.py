@@ -48,6 +48,9 @@ class VisionTransformerPredictor(nn.Module):
         **kwargs,
     ) -> None:
         super().__init__()
+        if kwargs:
+            from .options import reject_unknown
+            reject_unknown(kwargs,self.__init__)
         self.predictor_embed = nn.Linear(embed_dim, predictor_embed_dim, bias=True)
 
         self.mask_tokens: Optional[nn.ParameterList] = None

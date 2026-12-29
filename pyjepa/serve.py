@@ -38,17 +38,16 @@ def _require_fastapi():
         ) from e
 
 
-def build_app(model_id: str, device: Optional[str] = None, pool: str = "mean"):
+def build_app(model_id: str, device: Optional[str] = None, pool: str = "mean",max_bytes: int=8*1024*1024):
     """Build a FastAPI app serving the given hub model id."""
     FastAPI, HTTPException, BaseModel, _ = _require_fastapi()
 
-    from .hub import from_pretrained, hub_info
+    from .hub import from_pretrained
     from .pipelines import pipeline
 
     dev = get_device(device)
-    info = hub_info(model_id)
     model = from_pretrained(model_id)
-    family = getattr(model, "_pyjepa_family", info.get("family"))
+    family = getattr(model, "_pyjepa_family", None)
 
     task = "feature-extraction"
     if family == "vjepa":
@@ -61,6 +60,18 @@ def build_app(model_id: str, device: Optional[str] = None, pool: str = "mean"):
         description="Self-hosted JEPA inference server",
         version=__version__,
     )
+
+    from starlette.responses import JSONResponse
+
+    @app.middleware("http")
+    async def limit_size(request,call_next):
+        if request.method=="POST":
+            length=request.headers.get("content-length")
+            if not length or not length.isdigit():
+                return JSONResponse({"detail":"Content-Length required"},status_code=411)
+            if int(length)>max_bytes:
+                return JSONResponse({"detail":"Input exceeds request size limit"},status_code=413)
+        return await call_next(request)
 
     Image = List[List[List[float]]]
     Clip = List[Image]
@@ -125,7 +136,7 @@ def build_app(model_id: str, device: Optional[str] = None, pool: str = "mean"):
 
 def serve(
     model_id: str,
-    host: str = "0.0.0.0",
+    host: str = "127.0.0.1",
     port: int = 8000,
     device: Optional[str] = None,
     workers: int = 1,

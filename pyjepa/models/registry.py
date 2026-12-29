@@ -14,6 +14,8 @@ by string — config files, CLI, examples — without changing library code.
 
 from __future__ import annotations
 
+from functools import wraps
+from inspect import signature, Parameter
 from typing import Any, Callable
 
 import torch.nn as nn
@@ -96,6 +98,17 @@ def create_predictor(name: str, **kwargs: Any) -> nn.Module:
     return _PREDICTORS[name](**kwargs)
 
 
+def _configured(factory):
+    @wraps(factory)
+    def construct(name="ijepa",**options):
+        model=factory(name,**options)
+        model._pyjepa_config={"name":name,**options}
+        model._pyjepa_family=name
+        return model
+    return construct
+
+
+@_configured
 def create_jepa(
     name: str = "ijepa",
     *,
@@ -128,17 +141,23 @@ def create_jepa(
 
     Extra kwargs are forwarded to the constructor of the JEPA wrapper.
     """
+    from .options import reject_unknown
     if name in _JEPAS:
-        return _JEPAS[name](
-            encoder=encoder,
-            predictor=predictor,
-            img_size=img_size,
-            patch_size=patch_size,
-            num_frames=num_frames,
-            tubelet_size=tubelet_size,
-            **extra,
-        )
+        factory=_JEPAS[name]
+        options=dict(encoder=encoder,predictor=predictor,img_size=img_size,patch_size=patch_size,
+            num_frames=num_frames,tubelet_size=tubelet_size,pred_depth=pred_depth,pred_embed_dim=pred_embed_dim,
+            num_mask_tokens=num_mask_tokens,use_mask_tokens=use_mask_tokens,zero_init_mask_tokens=zero_init_mask_tokens,
+            use_sdpa=use_sdpa,uniform_power=uniform_power,wrap_multimask=wrap_multimask,
+            encoder_kwargs=encoder_kwargs,predictor_kwargs=predictor_kwargs)
+        params=signature(factory).parameters
+        if not any(p.kind==Parameter.VAR_KEYWORD for p in params.values()):
+            options={k:v for k,v in options.items() if k in params}
+        return factory(**options,**extra)
 
+    constructors={"temporal":TemporalJEPA,"lejepa":LeJEPA,"lewm":build_lewm}
+    ctor=constructors.get(name)
+    unknown={k:v for k,v in extra.items() if not ctor or k not in signature(ctor).parameters}
+    reject_unknown(unknown,create_jepa,*([ctor] if ctor else []))
     if name == "temporal":
         return TemporalJEPA(**extra)
     if name not in available_jepas():

@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import warnings
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -145,6 +146,17 @@ def _download(url: str, dst: Path) -> Path:
 # from_pretrained / save_pretrained
 # ---------------------------------------------------------------------------
 
+def from_preset(name, **kwargs):
+    """Build a randomly initialized preset without downloading weights."""
+    entry=_REGISTRY[name]
+    model=entry.factory(**{**entry.factory_kwargs,**kwargs})
+    model._pyjepa_id=name
+    model._pyjepa_family=entry.family
+    model._pyjepa_overrides=kwargs
+    _attach_save_pretrained(model)
+    return model
+
+
 def from_pretrained(model_id_or_path: str, **kwargs: Any) -> nn.Module:
     """Load a model by hub id or local directory.
 
@@ -163,9 +175,9 @@ def from_pretrained(model_id_or_path: str, **kwargs: Any) -> nn.Module:
         )
 
     entry = _REGISTRY[model_id_or_path]
-    model = entry.factory(**{**entry.factory_kwargs, **kwargs})
-    model._pyjepa_overrides = kwargs
-
+    if not entry.weights_url:
+        warnings.warn(f"{entry.id} has random weights. Use from_preset() for initialization.",UserWarning,stacklevel=2)
+    model=from_preset(model_id_or_path,**kwargs)
     if entry.weights_url:
         fname = entry.id + ".bin"
         local = _download(entry.weights_url, _cache_dir() / fname)
@@ -174,19 +186,19 @@ def from_pretrained(model_id_or_path: str, **kwargs: Any) -> nn.Module:
             sd = sd["state_dict"]
         model.load_state_dict(sd)
 
-    # Attach helper methods if not already on the model class
-    _attach_save_pretrained(model)
-    model._pyjepa_id = entry.id  # type: ignore[attr-defined]
-    model._pyjepa_family = entry.family  # type: ignore[attr-defined]
     return model
 
 
-def save_pretrained(model: nn.Module, save_dir: str | os.PathLike) -> Path:
+def save_pretrained(model: nn.Module, save_dir: str | os.PathLike, *, preprocessor=None) -> Path:
     """Persist a model to a directory with a config and weights file."""
     sd_dir = Path(save_dir)
     sd_dir.mkdir(parents=True, exist_ok=True)
 
+    if not hasattr(model,"_pyjepa_config") and not getattr(model,"_pyjepa_id",None):
+        raise ValueError("Use create_jepa or a registered hub preset to save a rebuildable model")
     config = {
+        "build":getattr(model,"_pyjepa_config",None),
+        "preprocessor":preprocessor if preprocessor is not None else getattr(model,"_pyjepa_preprocessor",None),
         "pyjepa_version": __version__,
         "overrides": getattr(model, "_pyjepa_overrides", {}),
         "model_class": type(model).__name__,
@@ -194,7 +206,8 @@ def save_pretrained(model: nn.Module, save_dir: str | os.PathLike) -> Path:
         "family": getattr(model, "_pyjepa_family", None),
     }
     (sd_dir / "config.json").write_text(json.dumps(config, indent=2))
-    torch.save(model.state_dict(), sd_dir / "pytorch_model.bin")
+    from .utils.checkpoint import save_checkpoint
+    save_checkpoint(sd_dir / "pytorch_model.bin",model.state_dict())
     return sd_dir
 
 
@@ -204,16 +217,14 @@ def _load_local(path: Path) -> nn.Module:
         raise FileNotFoundError(f"No config.json found at {path}")
     config = json.loads(config_path.read_text())
     model_id = config.get("model_id")
-    if not model_id or model_id not in _REGISTRY:
-        raise ValueError(
-            f"Local config.json must reference a known hub id "
-            f"(got {model_id!r}). Re-save with save_pretrained()."
-        )
-    entry = _REGISTRY[model_id]
-    overrides = config.get("overrides", {})
-    model = entry.factory(**{**entry.factory_kwargs, **overrides})
-    model._pyjepa_overrides = overrides
-    model._pyjepa_family = entry.family
+    if config.get("build"):
+        from .models import create_jepa
+        model=create_jepa(**config["build"])
+    elif model_id in _REGISTRY:
+        model=from_preset(model_id,**config.get("overrides",{}))
+    else:
+        raise ValueError("Missing model build config and registered hub ID")
+    model._pyjepa_preprocessor=config.get("preprocessor")
     sd = torch.load(path / "pytorch_model.bin", map_location="cpu", weights_only=True)
     model.load_state_dict(sd)
     _attach_save_pretrained(model)

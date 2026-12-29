@@ -1,21 +1,4 @@
-"""LeWM training engine — end-to-end JEPA from pixels with two losses.
-
-Forward pass (matches the reference implementation):
-
-    info = model.encode(batch)
-    emb = info["emb"]                           # (B, T, D)
-    act = info["act_emb"]                       # (B, T, A_emb)
-
-    ctx_emb = emb[:, :H]                        # context window (H = history)
-    ctx_act = act[:, :H]
-    tgt_emb = emb[:, n_preds:]                  # shifted targets
-
-    pred = model.predict(ctx_emb, ctx_act)
-    loss_pred = mse(pred, tgt_emb)
-    loss_sig = sigreg(emb.transpose(0, 1))
-    loss = loss_pred + lambda * loss_sig
-"""
-
+"""Train LeWM with one-step dynamics over an autoregressive horizon."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -53,9 +36,11 @@ class LeWMTrainer(BaseTrainer):
         model: LeWM,
         train_config: TrainConfig,
         lewm_config: LeWMConfig,
-        iterations_per_epoch: int = 1000,
+        iterations_per_epoch: Optional[int] = None,
     ) -> None:
         super().__init__(model, train_config)
+        self.iterations_per_epoch=iterations_per_epoch
+        iterations_per_epoch=iterations_per_epoch or 1
         self.lewm_config = lewm_config
         total_steps = iterations_per_epoch * train_config.epochs
 
@@ -75,54 +60,32 @@ class LeWMTrainer(BaseTrainer):
         )
         self.sigreg = SIGReg(knots=lewm_config.sigreg_knots, num_proj=lewm_config.sigreg_num_proj).to(self.device)
 
-    def train_step(self, batch: dict) -> dict:
-        cfg = self.lewm_config
-        # NaN actions occur at sequence boundaries — clobber them
-        if "action" in batch:
-            batch["action"] = torch.nan_to_num(batch["action"], 0.0)
-
+    def train_step(self,batch):
         self.optimizer.zero_grad(set_to_none=True)
-        lr_now = self.scheduler.step()
-
+        lr=self.scheduler.step()
         with self.autocast:
-            out = self.model.encode(batch)
-            emb = out["emb"]
-            act_emb = out["act_emb"]
+            metrics=self.val_step(batch)
+        norm=self.backward_step(metrics["loss"])
+        return {**{k:v.detach() for k,v in metrics.items()},"lr":lr,"grad_norm":norm if norm is not None else 0.}
 
-            ctx_emb = emb[:, : cfg.history_size]
-            ctx_act = act_emb[:, : cfg.history_size]
-            if emb.size(1) != cfg.history_size + cfg.num_preds:
-                raise ValueError("Set trajectory window = history_size + num_preds")
-            tgt_emb = emb[:, cfg.num_preds :]
-            pred_emb = self.model.predict(ctx_emb, ctx_act)
+    def val_step(self,batch):
+        return world_loss(self.model,batch,self.lewm_config,self.sigreg)
 
-            loss_pred = (pred_emb - tgt_emb).pow(2).mean()
-            loss_sig = self.sigreg(emb.transpose(0, 1))
-            loss = loss_pred + cfg.sigreg_weight * loss_sig
 
-        grad_norm = self.backward_step(loss)
+def prediction_errors(model,z,actions,history,steps):
+    from ..models.lewm import unroll
+    if z.size(1)!=history+steps:
+        raise ValueError("Set trajectory window = history_size + num_preds")
+    pred=unroll(model,z[:,:history],actions,history,steps)
+    return (pred-z[:,history:]).square().mean(-1)
 
-        return {
-            "loss": loss.detach(),
-            "loss_pred": loss_pred.detach(),
-            "loss_sigreg": loss_sig.detach(),
-            "lr": lr_now,
-            "grad_norm": grad_norm or 0.0,
-        }
 
-    @torch.no_grad()
-    def val_step(self, batch: dict) -> dict:
-        cfg = self.lewm_config
-        if "action" in batch:
-            batch["action"] = torch.nan_to_num(batch["action"], 0.0)
-        out = self.model.encode(batch)
-        emb = out["emb"]
-        act_emb = out["act_emb"]
-        ctx_emb = emb[:, : cfg.history_size]
-        ctx_act = act_emb[:, : cfg.history_size]
-        tgt_emb = emb[:, cfg.num_preds :]
-        pred_emb = self.model.predict(ctx_emb, ctx_act)
-        return {"loss_pred": (pred_emb - tgt_emb).pow(2).mean()}
+def world_loss(model,batch,cfg,regularizer):
+    encoded=model.encode({**batch,"action":torch.nan_to_num(batch["action"])})
+    z=encoded["emb"]
+    pred=prediction_errors(model,z,encoded["act_emb"],cfg.history_size,cfg.num_preds).mean()
+    sig=regularizer(z.transpose(0,1))
+    return {"loss":pred+cfg.sigreg_weight*sig,"loss_pred":pred,"loss_sigreg":sig}
 
 
 def train_lewm(
@@ -143,6 +106,6 @@ def train_lewm(
     options = {key: extra.pop(key) for key in LeWMConfig.__dataclass_fields__ if key in extra}
     train_cfg = TrainConfig(output_dir=output_dir, device=device, epochs=epochs, amp_dtype=amp_dtype, **extra)
     lewm_cfg = LeWMConfig(lr=lr, sigreg_weight=sigreg_weight, history_size=history_size, **options)
-    ipe = len(train_loader) if hasattr(train_loader, "__len__") else 1000
+    ipe = len(train_loader) if hasattr(train_loader, "__len__") else None
     trainer = LeWMTrainer(model, train_cfg, lewm_cfg, iterations_per_epoch=ipe)
     return trainer.fit(train_loader, val_loader)

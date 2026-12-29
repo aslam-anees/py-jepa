@@ -37,8 +37,14 @@ class IJEPA(nn.Module):
         self.predictor = predictor
         self.target_encoder = target_encoder if target_encoder is not None else copy.deepcopy(encoder)
         # The target encoder is updated via EMA, never via grad.
+        self.target_encoder.eval()
         for p in self.target_encoder.parameters():
             p.requires_grad = False
+
+    def train(self, mode=True):
+        super().train(mode)
+        self.target_encoder.eval()
+        return self
 
     @torch.no_grad()
     def update_target(self, momentum: float) -> None:
@@ -63,6 +69,17 @@ class IJEPA(nn.Module):
         masks_pred,
     ) -> Tuple[list[torch.Tensor], list[torch.Tensor]]:
         """Returns ``(predictions, targets)``, each a list of ``[B, K, D]``."""
+        if isinstance(masks_enc,list) and len(masks_enc)>1:
+            # Different mask groups may retain different numbers of tokens.
+            h = self.encode_target(x,masks_pred)
+            cache={}
+            outputs=[]
+            for i,(mask,target) in enumerate(zip(masks_enc,masks_pred)):
+                if id(mask) not in cache:
+                    cache[id(mask)] = self.encode_context(x,[mask])
+                predictor=getattr(self.predictor,"backbone",self.predictor)
+                outputs.append(predictor(cache[id(mask)],h[i],[mask],[target],mask_index=i))
+            return outputs,h
         h = self.encode_target(x, masks_pred)
         z = self.encode_context(x, masks_enc)
         z = self.predictor(z, h, masks_enc, masks_pred)

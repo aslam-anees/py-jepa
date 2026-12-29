@@ -98,7 +98,7 @@ from .planning import (
     WorldModelPolicy,
 )
 from .training import (
-    BaseTrainer,
+    BaseTrainer,IJEPAConfig,LeWMConfig,VJEPAConfig,FinetuneConfig,
     IJEPATrainer,
     LeWMTrainer,
     LinearProbeTrainer,
@@ -114,7 +114,7 @@ from .utils import Config, load_config, model_summary, save_config
 
 # v0.3.0 — production grade additions
 from .pipelines import pipeline, available_pipelines, Pipeline
-from .hub import from_pretrained, save_pretrained, list_pretrained, hub_info, register_model
+from .hub import from_preset,from_pretrained, save_pretrained, list_pretrained, hub_info, register_model
 from .evaluator import Evaluator, EvalResult
 from .profiler import profile, ProfileReport
 from . import quantize, export, distributed, loggers, serve as _serve_module
@@ -137,7 +137,7 @@ __all__ = [
     "ActionEmbedder",
     "AttentiveClassifier",
     "AttentivePooler",
-    "BaseTrainer",
+    "BaseTrainer","IJEPAConfig","LeWMConfig","VJEPAConfig","FinetuneConfig",
     "CEMConfig",
     "CEMPlanner",
     "Config",
@@ -186,7 +186,7 @@ __all__ = [
     "available_pipelines",
     "distributed",
     "export",
-    "from_pretrained",
+    "from_pretrained","from_preset",
     "hub_info",
     "list_pretrained",
     "loggers",

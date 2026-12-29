@@ -75,7 +75,9 @@ def _wrap(v: Any) -> Any:
 def load_config(path: Union[str, Path], overrides: Optional[dict] = None) -> Config:
     """Load YAML/JSON config from disk, then apply optional override dict."""
     path = Path(path)
-    text = path.read_text()
+    if not path.exists() and path.parent==Path("configs"):
+        path=Path(__file__).resolve().parents[1]/path
+    text = path.read_text(encoding="utf-8")
     if path.suffix in (".json",):
         data = json.loads(text)
     else:

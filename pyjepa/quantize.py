@@ -13,6 +13,7 @@ Both return a CPU-only INT8 model. For CUDA quantization, see ``bitsandbytes`` o
 """
 
 from __future__ import annotations
+from copy import deepcopy
 
 from typing import Iterable, Optional
 
@@ -43,7 +44,7 @@ def dynamic_quantize(
     if layers is None:
         layers = {nn.Linear}
     layers = set(layers)
-    model = model.eval().cpu()
+    model = deepcopy(model).eval().cpu()
     qmodel = torch.ao.quantization.quantize_dynamic(model, layers, dtype=dtype)
     logger.info(
         f"dynamic quantization complete: {sum(1 for _ in qmodel.modules())} modules"
@@ -66,7 +67,7 @@ def static_quantize(
         num_calibration_batches: how many batches to feed through for stats.
     """
     torch.backends.quantized.engine = backend
-    model = model.eval().cpu()
+    model = deepcopy(model).eval().cpu()
     model.qconfig = torch.ao.quantization.get_default_qconfig(backend)
     prepared = torch.ao.quantization.prepare(model, inplace=False)
 

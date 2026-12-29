@@ -150,7 +150,8 @@ class LeWM(nn.Module):
             info["emb"]:    ``(B, T, D)``
             info["act_emb"]: ``(B, T, A_emb)`` if action present.
         """
-        pixels = info["pixels"].float()
+        from ..data.transforms import pixel_float
+        pixels=pixel_float(info["pixels"])
         # Auto-promote single-frame (B, C, H, W) to (B, 1, C, H, W) for goal encoding
         if pixels.ndim == 4:
             pixels = pixels.unsqueeze(1)
@@ -175,50 +176,41 @@ class LeWM(nn.Module):
         return rearrange(preds, "(b t) d -> b t d", b=emb.size(0))
 
     @torch.no_grad()
-    def rollout(self, info: dict, action_sequence: torch.Tensor, history_size: int = 3) -> dict:
-        """Autoregressive rollout for planning.
+    def encode_context(self, info):
+        """Encode observations once. past_actions[:,i] moved frame i to i+1."""
+        pixels=info["pixels"]
+        tiled=pixels.ndim==6
+        if tiled: pixels=pixels[:,0]
+        z=self.encode({"pixels":pixels})["emb"]
+        past=info.get("past_actions",info.get("action"))
+        if past is not None and past.ndim==4: past=past[:,0]
+        if past is not None and past.shape[:2]!=(len(z),z.size(1)-1):
+            raise ValueError("past_actions must have shape (B, context_frames - 1, action_dim)")
+        result={"context_emb":z,"past_actions":past}
+        if "goal" in info:
+            goal=info["goal"]
+            result["goal_emb"]=self.encode({"pixels":goal[:,0] if tiled else goal})["emb"]
+        return result
 
-        Args:
-            info: must contain ``pixels`` of shape ``(B, S, T_ctx, C, H, W)``.
-            action_sequence: ``(B, S, T_total, A)`` where ``T_total >= T_ctx``.
-            history_size: how many past frames the predictor conditions on.
+    def rollout_latent(self, context, actions, history_size=None):
+        """Return context followed by H predictions. Candidate zero starts now."""
+        z=context["context_emb"]
+        B,S,H,A=actions.shape
+        past=context.get("past_actions")
+        if past is None:
+            # Without recorded transitions only the current state is known.
+            z=z[:,-1:]
+        else:
+            actions=torch.cat([past[:,None].expand(-1,S,-1,-1),actions],dim=2)
+        states=z[:,None].expand(-1,S,-1,-1).flatten(0,1)
+        controls=self.action_encoder(actions.flatten(0,1))
+        future=unroll(self,states,controls,history_size or self.history_size,H)
+        return torch.cat([states,future],1).reshape(B,S,-1,z.size(-1))
 
-        Returns the info dict with ``predicted_emb`` of shape ``(B, S, T_total, D)``.
-        """
-        assert "pixels" in info, "pixels not in info dict"
-        H = info["pixels"].size(2)
-        B, S, T = action_sequence.shape[:3]
-        act_0, act_future = torch.split(action_sequence, [H, T - H], dim=2)
-        info["action"] = act_0
-        n_steps = T - H
-
-        _init = {k: v[:, 0] for k, v in info.items() if torch.is_tensor(v)}
-        _init = self.encode(_init)
-        emb = _init["emb"].unsqueeze(1).expand(B, S, -1, -1)
-        _init = {k: _detach_clone(v) for k, v in _init.items()}
-
-        emb = rearrange(emb, "b s ... -> (b s) ...").clone()
-        act = rearrange(act_0, "b s ... -> (b s) ...")
-        act_future = rearrange(act_future, "b s ... -> (b s) ...")
-
-        HS = history_size
-        for t in range(n_steps):
-            act_emb = self.action_encoder(act)
-            emb_trunc = emb[:, -HS:]
-            act_trunc = act_emb[:, -HS:]
-            pred_emb = self.predict(emb_trunc, act_trunc)[:, -1:]
-            emb = torch.cat([emb, pred_emb], dim=1)
-            next_act = act_future[:, t : t + 1, :]
-            act = torch.cat([act, next_act], dim=1)
-
-        act_emb = self.action_encoder(act)
-        emb_trunc = emb[:, -HS:]
-        act_trunc = act_emb[:, -HS:]
-        pred_emb = self.predict(emb_trunc, act_trunc)[:, -1:]
-        emb = torch.cat([emb, pred_emb], dim=1)
-
-        info["predicted_emb"] = rearrange(emb, "(b s) ... -> b s ...", b=B, s=S)
-        return info
+    @torch.no_grad()
+    def rollout(self,info,action_sequence,history_size=None):
+        context=self.encode_context(info)
+        return {**info,"predicted_emb":self.rollout_latent(context,action_sequence,history_size)}
 
     def criterion(self, info: dict) -> torch.Tensor:
         """Per-candidate planning cost: ``||last_pred - last_goal||^2``.
@@ -240,25 +232,21 @@ class LeWM(nn.Module):
 
     @torch.no_grad()
     def get_cost(self, info: dict, action_candidates: torch.Tensor) -> torch.Tensor:
-        """Compute planning cost for a batch of action candidates.
+        """Score (B,S,H,A) candidates against the goal without mutating info."""
+        if "context_emb" not in info:
+            device=action_candidates.device
+            info=self.encode_context({k:v.to(device) if torch.is_tensor(v) else v for k,v in info.items()})
+        return self.criterion({**info,"predicted_emb":self.rollout_latent(info,action_candidates)})
 
-        ``info`` must contain ``pixels`` (current obs window) and ``goal`` (goal img).
-        Any ``goal_*`` keys are mapped to ``*`` on the goal-encoding dict.
-        """
-        assert "goal" in info, "goal not in info dict"
-        device = next(self.parameters()).device
-        for k in list(info.keys()):
-            if torch.is_tensor(info[k]):
-                info[k] = info[k].to(device)
 
-        goal = {k: v[:, 0] for k, v in info.items() if torch.is_tensor(v)}
-        goal["pixels"] = goal["goal"]
-        for k in list(info.keys()):
-            if k.startswith("goal_"):
-                goal[k[len("goal_") :]] = goal.pop(k, None)
-        goal.pop("action", None)
-        goal = self.encode(goal)
-
-        info["goal_emb"] = goal["emb"]
-        info = self.rollout(info, action_candidates, history_size=self.history_size)
-        return self.criterion(info)
+def unroll(model, states, controls, history, steps):
+    """One control per transition. No teacher forcing after the last observation."""
+    if steps<1 or history<1 or controls.size(1)<states.size(1)+steps-1:
+        raise ValueError("Need a positive horizon and one action per transition")
+    start=states.size(1)
+    predictions=[]
+    for end in range(start,start+steps):
+        current=model.predict(states[:,-history:],controls[:,max(0,end-history):end])[:,-1:]
+        predictions.append(current)
+        states=torch.cat([states[:,-history:],current],1)
+    return torch.cat(predictions,1)

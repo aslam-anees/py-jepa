@@ -59,6 +59,9 @@ class VisionTransformer(nn.Module):
         **kwargs,
     ) -> None:
         super().__init__()
+        if kwargs:
+            from .options import reject_unknown
+            reject_unknown(kwargs,self.__init__)
         self.num_features = self.embed_dim = embed_dim
         self.num_heads = num_heads
         self.out_layers = out_layers
@@ -163,10 +166,10 @@ class VisionTransformer(nn.Module):
             N_t = self.num_frames // self.tubelet_size
             N_h = N_w = self.input_size // self.patch_size
             assert N_h * N_w * N_t == N, "Positional embedding initialized incorrectly"
-            scale_factor = (T / N_t, H / N_h, W / N_w)
+            size=(T,H,W)
             pos_embed = F.interpolate(
                 pos_embed.reshape(1, N_t, N_h, N_w, D).permute(0, 4, 1, 2, 3),
-                scale_factor=scale_factor,
+                size=size,
                 mode="trilinear",
                 align_corners=False,
             )
@@ -175,11 +178,10 @@ class VisionTransformer(nn.Module):
         _, _, H, W = x.shape
         if H == self.input_size and W == self.input_size:
             return pos_embed
-        npatch = (H // self.patch_size) * (W // self.patch_size)
-        scale_factor = math.sqrt(npatch / N)
+        size=(H//self.patch_size,W//self.patch_size)
         pos_embed = F.interpolate(
             pos_embed.reshape(1, int(math.sqrt(N)), int(math.sqrt(N)), D).permute(0, 3, 1, 2),
-            scale_factor=scale_factor,
+            size=size,
             mode="bicubic",
             align_corners=False,
         )
@@ -206,6 +208,9 @@ class VisionTransformer(nn.Module):
             masks = [masks]
 
         pos_embed = self.pos_embed
+        if not interpolate_pos_encoding and (x.shape[-2:]!=(self.input_size,self.input_size) or
+                (self.is_video and x.shape[2]!=self.num_frames)):
+            raise ValueError("Input grid changed. Set interpolate_pos_encoding=True")
         if interpolate_pos_encoding:
             pos_embed = self.interpolate_pos_encoding(x, pos_embed)
 

@@ -26,6 +26,7 @@ class PlanConfig:
     init_mean: Optional[torch.Tensor] = None
     init_std: float = 1.0
     seed: int = 0
+    keep_batch: bool = False
 
 
 class RandomPolicy:
@@ -87,5 +88,11 @@ class WorldModelPolicy:
         init = self._last_actions
         actions = self.solver(self.model, info, action_init=init)
         # Cache last plan, shifted by one step (warm-start)
-        self._last_actions = torch.roll(actions, shifts=-self.cfg.action_block, dims=0)
-        return actions[: self.cfg.action_block]
+        n=min(self.cfg.action_block,actions.size(-2))
+        tail=actions[...,-1:,:].expand_as(actions[...,:n,:])
+        self._last_actions=torch.cat([actions[...,n:,:],tail],-2)
+        return actions[...,:n,:]
+
+    def reset(self):
+        """Forget the previous episode's warm start."""
+        self._last_actions=None

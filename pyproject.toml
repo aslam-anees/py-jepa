@@ -41,6 +41,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+export = ["onnx>=1.15","onnxscript>=0.2","safetensors>=0.4"]
 serve = ["fastapi>=0.110", "uvicorn>=0.27"]
 vision = [
     "torchvision>=0.16",
@@ -63,7 +64,7 @@ planning = [
     "scipy>=1.11",
 ]
 all = [
-    "pyjepa[vision,video,data,train,planning]",
+    "pyjepa[vision,video,data,train,planning,serve,export]",
 ]
 dev = [
     "pytest>=7.4",
@@ -84,7 +85,7 @@ include = ["pyjepa*"]
 exclude = ["tests*", "examples*", "configs*"]
 
 [tool.setuptools.package-data]
-pyjepa = ["configs/*.yaml"]
+pyjepa = ["configs/*.yaml","py.typed"]
 
 [tool.ruff]
 line-length = 110

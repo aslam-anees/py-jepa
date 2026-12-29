@@ -10,7 +10,7 @@ from torch.utils.data import DataLoader
 
 from .inference import Encoder
 from .masks import RandomPatchMaskCollator
-from .models import available_encoders, create_jepa
+from .models import available_encoders,available_jepas, create_jepa
 from .training import IJEPAConfig, IJEPATrainer, ObjectiveTrainer, TrainConfig
 
 
@@ -26,7 +26,7 @@ class Experiment:
 
     def __init__(
         self,
-        kind: Literal["ijepa", "vjepa", "lejepa", "temporal"] = "ijepa",
+        kind: str = "ijepa",
         *,
         encoder: str = "vit_tiny",
         img_size: int = 224,
@@ -43,13 +43,21 @@ class Experiment:
         projection_dim: int = 128,
         sigreg_weight: float = 0.05,
         num_proj: int = 256,
+        **extra,
     ):
-        _check(kind, ["ijepa", "vjepa", "lejepa", "temporal"])
+        _check(kind,available_jepas())
         self.kind = kind
+        if kind not in ("ijepa","vjepa","temporal","lejepa","lewm"):
+            self.config=dict(kind=kind,encoder=encoder,img_size=img_size,patch_size=patch_size,
+                num_frames=num_frames,tubelet_size=tubelet_size,pred_depth=pred_depth,
+                pred_embed_dim=pred_embed_dim,encoder_kwargs=encoder_kwargs,predictor_kwargs=predictor_kwargs,**extra)
+            self.model=create_jepa(kind,**{k:v for k,v in self.config.items() if k!="kind"})
+            self.shape=getattr(self.model,"input_shape",None)
+            return
         if kind == "temporal":
             self.shape = (None, channels)
             options = dict(
-                channels=channels,
+                channels=channels,**extra,
                 hidden_dim=hidden_dim,
                 horizon=horizon,
                 sigreg_weight=sigreg_weight,
@@ -77,7 +85,7 @@ class Experiment:
             pred_depth=pred_depth,
             pred_embed_dim=pred_embed_dim,
         )
-        self.config.update(encoder_kwargs=encoder_kwargs, predictor_kwargs=predictor_kwargs)
+        self.config.update(encoder_kwargs=encoder_kwargs, predictor_kwargs=predictor_kwargs,**extra)
         if kind == "lejepa":
             self.config.update(projection_dim=projection_dim, sigreg_weight=sigreg_weight, num_proj=num_proj)
         c = (encoder_kwargs or {}).get("in_chans", 3)

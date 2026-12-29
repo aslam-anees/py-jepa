@@ -21,6 +21,8 @@ handling — so the user does none of it.
 """
 
 from __future__ import annotations
+from contextlib import contextmanager
+from pathlib import Path
 
 from typing import Any, Optional, Union
 
@@ -44,10 +46,40 @@ class Pipeline:
         model: nn.Module,
         device: Optional[Union[str, torch.device]] = None,
         dtype: Optional[torch.dtype] = None,
+        preprocessor=None,
     ) -> None:
         self.device = get_device(device) if isinstance(device, (str, type(None))) else device
         self.dtype = dtype or torch.float32
-        self.model = model.to(device=self.device, dtype=self.dtype).eval()
+        self.preprocessor=preprocessor
+        param=next(model.parameters(),None)
+        if param is not None and (param.device!=self.device or param.dtype!=self.dtype):
+            from copy import deepcopy
+            model=deepcopy(model).to(device=self.device,dtype=self.dtype)
+        self.model=model
+
+    @contextmanager
+    def _inference(self):
+        modes={m:m.training for m in self.model.modules()}
+        try:
+            yield self.model.eval()
+        finally:
+            for m,mode in modes.items(): m.training=mode
+
+    def _images(self,x):
+        from .data.transforms import IMAGENET_MEAN,IMAGENET_STD,pixel_float
+        config=self.preprocessor
+        if config is None and x.dtype!=torch.uint8:
+            return x.to(device=self.device,dtype=self.dtype)
+        config=config or {}
+        size=config.get("size",getattr(getattr(self.model,"backbone",self.model),"input_size",None))
+        x=pixel_float(x)
+        if size:
+            x=torch.nn.functional.interpolate(x,size=size,mode="bilinear",align_corners=False,antialias=True)
+        if config.get("normalize",True):
+            mean=x.new_tensor(config.get("mean",IMAGENET_MEAN)).view(1,-1,1,1)
+            std=x.new_tensor(config.get("std",IMAGENET_STD)).view(1,-1,1,1)
+            x=(x-mean)/std
+        return x.to(device=self.device,dtype=self.dtype)
 
     def preprocess(self, inputs: Any) -> torch.Tensor:
         """Default: assume the user gave us a tensor or list/numpy array."""
@@ -66,7 +98,8 @@ class Pipeline:
     @torch.no_grad()
     def __call__(self, inputs: Any, **kwargs: Any) -> Any:
         x = self.preprocess(inputs)
-        out = self.forward(x, **kwargs)
+        with self._inference():
+            out = self.forward(x, **kwargs)
         return self.postprocess(out)
 
 
@@ -86,18 +119,18 @@ class FeatureExtractionPipeline(Pipeline):
 
     def preprocess(self, inputs: Any) -> torch.Tensor:
         x = inputs
-        # numpy HWC uint8 → CHW float
+        if hasattr(x,"convert"):
+            import numpy as np
+            x=np.array(x.convert("RGB"))
         if not isinstance(x, torch.Tensor):
             x = torch.as_tensor(x)
             if x.ndim == 3 and x.shape[-1] in (1, 3):
                 x = x.permute(2, 0, 1)
             elif x.ndim == 4 and x.shape[-1] in (1, 3):
                 x = x.permute(0, 3, 1, 2)
-        if x.dtype == torch.uint8:
-            x = x.float() / 255.0
         if x.ndim == 3:
             x = x.unsqueeze(0)
-        return x.to(self.device, dtype=self.dtype)
+        return self._images(x)
 
     def forward(self, x: torch.Tensor, pool: str = "mean") -> torch.Tensor:
         feats = self.model(x)  # (B, N, D) or (B, D)
@@ -132,13 +165,10 @@ class VideoEmbeddingPipeline(Pipeline):
 
     def preprocess(self, inputs: Any) -> torch.Tensor:
         x = torch.as_tensor(inputs)
-        if x.dtype == torch.uint8:
-            x = x.float() / 255.0
         if x.ndim == 4:  # (T, C, H, W)
             x = x.unsqueeze(0)
         # (B, T, C, H, W) → (B, C, T, H, W)
-        x = x.permute(0, 2, 1, 3, 4)
-        return x.to(self.device, dtype=self.dtype)
+        return self._images(x.flatten(0,1)).unflatten(0,x.shape[:2]).transpose(1,2)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         feats = self.model(x)
@@ -184,7 +214,8 @@ class WorldModelRolloutPipeline(Pipeline):
         acts = self.preprocess(actions)
         if acts.ndim == 2:
             acts = acts.unsqueeze(0)
-        return rollout_latent(self.model, {"pixels": obs}, acts, self.model.history_size).cpu()
+        with self._inference():
+            return rollout_latent(self.model, {"pixels": obs}, acts, self.model.history_size).cpu()
 
 
 # ---------------------------------------------------------------------------
@@ -232,13 +263,14 @@ def pipeline(
     if model is None:
         raise ValueError("pipeline() requires a model name or instance")
 
-    if isinstance(model, str):
+    if isinstance(model,(str,Path)):
         from .hub import from_pretrained
 
         model_obj = from_pretrained(model)
     else:
         model_obj = model
 
-    if cls is not WorldModelRolloutPipeline and hasattr(model_obj, "predictor"):
+    kwargs.setdefault("preprocessor",getattr(model_obj,"_pyjepa_preprocessor",None))
+    if cls is not WorldModelRolloutPipeline and hasattr(model_obj, "encoder"):
         model_obj = getattr(model_obj, "encoder", model_obj)
     return cls(model_obj, device=device, dtype=dtype, **kwargs)

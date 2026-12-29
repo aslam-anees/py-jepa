@@ -10,13 +10,25 @@ jobs:
       matrix:
         python: ["3.9", "3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: python -m pip install . pytest pillow
+      - run: python -m pip install . pytest pillow h5py
       - run: python -m pytest -q
         env:
           OMP_NUM_THREADS: "2"
       - run: cd "$RUNNER_TEMP" && pyjepa debug ijepa --json
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip wheel --no-deps . -w wheelhouse && python -m pip install wheelhouse/*.whl
+      - run: cd "$RUNNER_TEMP" && python "$GITHUB_WORKSPACE/scripts/check_wheel.py" "$GITHUB_WORKSPACE"/wheelhouse/*.whl
+        env:
+          OMP_NUM_THREADS: "2"

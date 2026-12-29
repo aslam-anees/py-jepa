@@ -135,6 +135,7 @@ class Evaluator:
         val_loader: Iterable,
         k: int = 20,
         temperature: float = 0.07,
+        chunk_size: int = 512,
     ) -> EvalResult:
         """Weighted kNN classifier on frozen features (DINO protocol)."""
         t0 = time.time()
@@ -145,19 +146,17 @@ class Evaluator:
         train_x = F.normalize(train_x, dim=1)
         val_x   = F.normalize(val_x, dim=1)
 
-        # Cosine similarity
-        sim = val_x @ train_x.T                       # (N_val, N_train)
-        topk_sim, topk_idx = sim.topk(k, dim=1)
-        topk_labels = train_y[topk_idx]               # (N_val, k)
-
-        # Weighted vote
-        weights = (topk_sim / temperature).exp()
-        num_classes = int(train_y.max().item()) + 1
-        votes = torch.zeros(val_x.size(0), num_classes)
-        for c in range(num_classes):
-            mask = (topk_labels == c).float()
-            votes[:, c] = (weights * mask).sum(dim=1)
-        pred = votes.argmax(dim=1)
+        if min(k,chunk_size,temperature)<=0 or len(train_y)!=len(train_x) or len(val_y)!=len(val_x):
+            raise ValueError("kNN requires labeled samples and positive k, chunk_size and temperature")
+        k=min(k,len(train_x))
+        num_classes=int(train_y.max())+1
+        predictions=[]
+        for query in val_x.split(chunk_size):
+            scores,indices=(query@train_x.T).topk(k,dim=1)
+            votes=scores.new_zeros(len(query),num_classes)
+            votes.scatter_add_(1,train_y[indices].long(),(scores/temperature).softmax(1))
+            predictions.append(votes.argmax(1))
+        pred=torch.cat(predictions)
         top1 = (pred == val_y).float().mean().item()
 
         elapsed = time.time() - t0
@@ -177,7 +176,7 @@ class Evaluator:
         feats = F.normalize(feats, dim=1)
         sim = feats @ feats.T
         sim.fill_diagonal_(-1.0)
-        topk = sim.topk(10, dim=1).indices
+        topk = sim.topk(min(10,len(sim)-1), dim=1).indices
         topk_labels = labels[topk]
         true = labels.unsqueeze(1)
         r1  = (topk_labels[:, :1]  == true).any(dim=1).float().mean().item()

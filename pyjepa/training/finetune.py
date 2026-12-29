@@ -65,7 +65,7 @@ class LinearProbeTrainer(BaseTrainer):
         ft_config: FinetuneConfig,
         embed_dim: Optional[int] = None,
         num_heads: Optional[int] = None,
-        iterations_per_epoch: int = 1000,
+        iterations_per_epoch: Optional[int] = None,
     ) -> None:
         encoder = encoder
         embed_dim = embed_dim or getattr(encoder, "embed_dim", None) or getattr(getattr(encoder, "backbone", None), "embed_dim", None)
@@ -93,6 +93,12 @@ class LinearProbeTrainer(BaseTrainer):
                     for p in self.encoder.parameters():
                         p.requires_grad = False
 
+            def train(self, mode=True):
+                super().train(mode)
+                if not any(p.requires_grad for p in self.encoder.parameters()):
+                    self.encoder.eval()
+                return self
+
             def forward(self, x: torch.Tensor) -> torch.Tensor:
                 if not any(p.requires_grad for p in self.encoder.parameters()):
                     with torch.no_grad():
@@ -103,7 +109,9 @@ class LinearProbeTrainer(BaseTrainer):
 
         composite = _Composite(encoder, head, freeze=ft_config.freeze_encoder)
         super().__init__(composite, train_config)
-        self.ft_config = ft_config
+        self.ft_config=ft_config
+        self.iterations_per_epoch=iterations_per_epoch
+        iterations_per_epoch=iterations_per_epoch or 1
 
         params = composite.head.parameters()
         if not ft_config.freeze_encoder:
@@ -178,6 +186,6 @@ def finetune_classifier(
     """One-call classifier finetune."""
     train_cfg = TrainConfig(output_dir=output_dir, device=device, epochs=epochs, **extra)
     ft_cfg = FinetuneConfig(num_classes=num_classes, head=head, freeze_encoder=freeze_encoder, lr=lr)
-    ipe = len(train_loader) if hasattr(train_loader, "__len__") else 1000
+    ipe = len(train_loader) if hasattr(train_loader, "__len__") else None
     trainer = LinearProbeTrainer(encoder, train_cfg, ft_cfg, iterations_per_epoch=ipe)
     return trainer.fit(train_loader, val_loader)

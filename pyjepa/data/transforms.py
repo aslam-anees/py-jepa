@@ -46,11 +46,12 @@ class ToImageTensor:
             elif t.ndim == 3 and t.shape[-1] in (1, 3, 4):
                 t = t.permute(2, 0, 1)
 
-        if t.dtype == torch.uint8:
-            t = t.float().div_(255.0)
-        else:
-            t = t.float()
-        return t
+        return pixel_float(t)
+
+
+def pixel_float(x):
+    """Preserve normalized floats and map byte images to unit range."""
+    return x.float()/255 if x.dtype==torch.uint8 else x.float()
 
 
 class Resize:

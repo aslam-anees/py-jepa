@@ -376,7 +376,7 @@ For simple use cases that do not need custom callbacks:
 pyjepa.train_ijepa(model, loader, epochs=300, lr=1e-3, output_dir="./out")
 pyjepa.train_vjepa(model, loader, epochs=200, lr=6e-4, output_dir="./out")
 pyjepa.train_lewm(model, loader, epochs=100, lr=3e-4, sigreg_weight=0.1, num_preds=5,
-                  history_size=3, num_preds=5, output_dir="./out")
+                  history_size=3, output_dir="./out")
 ```
 
 ### Config-Driven Training (YAML)

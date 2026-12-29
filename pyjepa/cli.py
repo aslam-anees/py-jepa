@@ -620,13 +620,17 @@ def _cmd_profile(args: argparse.Namespace) -> int:
 
 
 def _cmd_evaluate(args: argparse.Namespace) -> int:
-    """Run a downstream evaluation (linear probe, kNN, or retrieval)."""
-    print("  pyjepa evaluate -- this CLI entry point requires a dataset loader")
-    print("  Use the Python API instead:")
-    print("    from pyjepa import Evaluator, from_pretrained")
-    print("    model = from_pretrained(...)")
-    print("    ev = Evaluator(model.encoder)")
-    print("    print(ev.linear_probe(train_loader, val_loader, num_classes=10))")
+    """Evaluate saved (features, labels) tensors or encode samples first."""
+    import torch
+    from .evaluator import Evaluator
+    from .hub import from_pretrained
+
+    def loader(path):
+        samples,labels=torch.load(path,map_location="cpu",weights_only=True)
+        return torch.utils.data.DataLoader(torch.utils.data.TensorDataset(samples,labels),batch_size=32)
+    model=from_pretrained(args.model) if args.model else torch.nn.Identity()
+    evaluator=Evaluator(getattr(model,"encoder",model),device=args.device)
+    print(evaluator.knn(loader(args.train),loader(args.val),k=args.k))
     return 0
 
 
@@ -795,7 +799,7 @@ def _make_parser() -> argparse.ArgumentParser:
         description="Self-hosted REST API for embedding / inference. Requires fastapi, uvicorn, pydantic.",
     )
     p_serve.add_argument("--model", "-m", required=True, help="Hub model id (e.g. ijepa-vit-tiny).")
-    p_serve.add_argument("--host", default="0.0.0.0", help="Bind address (default: 0.0.0.0).")
+    p_serve.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1).")
     p_serve.add_argument("--port", "-p", type=int, default=8000, help="Bind port (default: 8000).")
     p_serve.add_argument("--device", "-d", default=None, help="Device override.")
     p_serve.add_argument("--workers", type=int, default=1, help="Uvicorn workers (default: 1).")
@@ -856,6 +860,11 @@ def _make_parser() -> argparse.ArgumentParser:
         "evaluate",
         help="Run a downstream evaluation (see API docs).",
     )
+    for split in ("train","val"):
+        p_eval.add_argument("--"+split,required=True,help="Torch file containing (samples, labels)")
+    p_eval.add_argument("--model",help="Optional local model directory for raw samples")
+    p_eval.add_argument("--device",default="auto")
+    p_eval.add_argument("-k","--k",type=int,default=20)
     p_eval.set_defaults(func=_cmd_evaluate)
 
     return parser
@@ -871,7 +880,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return args.func(args)
-    except (FileNotFoundError, ValueError, FloatingPointError, ImportError, KeyError) as error:
+    except (FileExistsError,FileNotFoundError, ValueError, FloatingPointError, ImportError, KeyError) as error:
         parser.error(str(error))
 
 

@@ -39,11 +39,10 @@ def rollout_latent(
     context = pixels.size(1)
     emb = model.encode({**initial, "action": actions[:, :context]})["emb"]
     act_full = model.action_encoder(actions)
-    for end in range(context, actions.size(1) + 1):
-        start = max(0, end - history_size)
-        pred = model.predict(emb[:, start:end], act_full[:, start:end])[:, -1:]
-        emb = torch.cat([emb, pred], dim=1)
-    return emb
+    from ..models.lewm import unroll
+    future=unroll(model,emb,act_full,history_size,actions.size(1)-context+1)
+    return torch.cat([emb,future],1)
+
 
 
 class Rollout:

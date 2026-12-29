@@ -57,7 +57,8 @@ class IJEPATrainer(BaseTrainer):
     ) -> None:
         super().__init__(model, train_config)
         self.ijepa_config = ijepa_config
-        ipe = iterations_per_epoch or ijepa_config.iterations_per_epoch or 1
+        self.iterations_per_epoch=iterations_per_epoch or ijepa_config.iterations_per_epoch
+        ipe=self.iterations_per_epoch or 1
         total_steps = int(ipe * train_config.epochs * ijepa_config.ipe_scale)
 
         self.optimizer = build_optimizer(
@@ -159,6 +160,6 @@ def train_ijepa(
     options = {key: extra.pop(key) for key in IJEPAConfig.__dataclass_fields__ if key in extra}
     train_cfg = TrainConfig(output_dir=output_dir, device=device, epochs=epochs, amp_dtype=amp_dtype, **extra)
     ijepa_cfg = IJEPAConfig(lr=lr, weight_decay=weight_decay, reg_coeff=reg_coeff, **options)
-    ipe = len(train_loader) if hasattr(train_loader, "__len__") else 1000
+    ipe = len(train_loader) if hasattr(train_loader, "__len__") else None
     trainer = IJEPATrainer(model, train_cfg, ijepa_cfg, iterations_per_epoch=ipe)
     return trainer.fit(train_loader, val_loader)

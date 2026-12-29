@@ -1,17 +1,8 @@
-"""Multi-block masking — the V-JEPA / I-JEPA "predict large blocks" strategy.
-
-Each sample's mask is the union of ``npred`` randomly placed rectangular blocks.
-The context mask is the *complement* of the union; the predictor mask is the
-union itself. Sampling shares the same block *shape* across the batch (set at
-each iteration via :meth:`step`) which makes batched gather/scatter shape-stable.
-
-3D (video) and 2D (image) variants share most of the code path.
-"""
-
+"""Block masks with uniform spatial coverage and no shared multiprocessing state."""
 from __future__ import annotations
 
 import math
-from multiprocessing import Value
+
 from typing import Iterable, Sequence
 
 import torch
@@ -25,7 +16,7 @@ class MultiBlock3DMaskCollator:
             ``spatial_scale``: (min, max) of the predict block area fraction
             ``temporal_scale``: (min, max) of temporal block length fraction
             ``aspect_ratio``: (min, max) of spatial block aspect ratio
-            ``num_blocks``: how many blocks to union per sample
+            ``num_blocks``: number of target blocks per sample
             ``max_temporal_keep`` (optional): cap context to first X*duration frames
             ``max_keep`` (optional): cap kept context tokens
         crop_size: spatial size of input crops in pixels.
@@ -41,7 +32,10 @@ class MultiBlock3DMaskCollator:
         num_frames: int = 16,
         patch_size: int | tuple[int, int] = 16,
         tubelet_size: int = 2,
+        separate_blocks: bool | None = None,
     ) -> None:
+        # Older multi-configuration recipes expect one union per configuration.
+        self.separate = len(cfgs_mask)==1 if separate_blocks is None else separate_blocks
         self.mask_generators = [
             _Block3DGenerator(
                 crop_size=crop_size,
@@ -69,9 +63,9 @@ class MultiBlock3DMaskCollator:
 
         masks_enc, masks_pred = [], []
         for g in self.mask_generators:
-            e, p = g(batch_size)
-            masks_enc.append(e)
-            masks_pred.append(p)
+            e, blocks = g(batch_size,self.separate)
+            masks_enc.extend([e]*len(blocks))
+            masks_pred.extend(blocks)
         return collated, masks_enc, masks_pred
 
 
@@ -83,6 +77,7 @@ class MultiBlockMaskCollator(MultiBlock3DMaskCollator):
         cfgs_mask: Sequence[dict],
         crop_size: int = 224,
         patch_size: int = 16,
+        separate_blocks: bool | None = None,
     ) -> None:
         super().__init__(
             cfgs_mask=cfgs_mask,
@@ -90,6 +85,7 @@ class MultiBlockMaskCollator(MultiBlock3DMaskCollator):
             num_frames=1,
             patch_size=patch_size,
             tubelet_size=1,
+            separate_blocks=separate_blocks,
         )
 
 
@@ -126,74 +122,50 @@ class _Block3DGenerator:
         self.npred = npred
         self.max_context_duration = max(1, int(self.duration * max_context_frames_ratio))
         self.max_keep = max_keep
-        # Shared across worker processes so all workers sample the same block size
-        self._itr_counter = Value("i", -1)
+        if self.height*self.width<2 or npred<1 or (max_keep is not None and max_keep<1):
+            raise ValueError("Need two spatial patches, positive num_blocks and max_keep")
 
-    def step(self) -> int:
-        with self._itr_counter.get_lock():
-            self._itr_counter.value += 1
-            return self._itr_counter.value
+    def step(self):
+        """Compatibility hook. PyTorch seeds each worker's RNG."""
 
-    def _sample_block_size(self, generator: torch.Generator) -> tuple[int, int, int]:
-        min_t, max_t = self.temporal_pred_mask_scale
-        t = max(1, int(self.duration * (min_t + torch.rand(1, generator=generator).item() * (max_t - min_t))))
+    def _sample_block_size(self):
+        def draw(bounds):
+            return torch.empty(()).uniform_(*bounds).item()
+        t = max(1,min(self.duration,int(self.duration*draw(self.temporal_pred_mask_scale))))
+        area = self.height*self.width*draw(self.spatial_pred_mask_scale)
+        ratio = draw(self.aspect_ratio)
+        h = max(1,min(self.height,round(math.sqrt(area*ratio))))
+        w = max(1,min(self.width,round(math.sqrt(area/ratio))))
+        if h==self.height and w==self.width:
+            if w>1: w-=1
+            else: h-=1
+        return t,h,w
 
-        min_s, max_s = self.spatial_pred_mask_scale
-        s = min_s + torch.rand(1, generator=generator).item() * (max_s - min_s)
-        spatial_num_keep = int(self.height * self.width * s)
-
-        min_ar, max_ar = self.aspect_ratio
-        ar = min_ar + torch.rand(1, generator=generator).item() * (max_ar - min_ar)
-
-        h = int(round(math.sqrt(spatial_num_keep * ar)))
-        w = int(round(math.sqrt(spatial_num_keep / ar)))
-        h = min(h, self.height)
-        w = min(w, self.width)
-        return t, h, w
-
-    def _sample_block_mask(self, b_size: tuple[int, int, int]) -> torch.Tensor:
-        t, h, w = b_size
-        top = torch.randint(0, max(1, self.height - h + 1), (1,)).item()
-        left = torch.randint(0, max(1, self.width - w + 1), (1,)).item()
-        start = torch.randint(0, max(1, self.duration - t + 1), (1,)).item()
-
-        mask = torch.ones((self.duration, self.height, self.width), dtype=torch.int32)
-        mask[start : start + t, top : top + h, left : left + w] = 0
-        if self.max_context_duration < self.duration:
-            mask[self.max_context_duration :, :, :] = 0
-        return mask
-
-    def __call__(self, batch_size: int):
-        seed = self.step()
-        g = torch.Generator()
-        g.manual_seed(seed)
-        p_size = self._sample_block_size(g)
-
-        total = self.duration * self.height * self.width
-        min_keep_enc = min_keep_pred = total
-
-        masks_pred_list, masks_enc_list = [], []
-        for _ in range(batch_size):
-            for _try in range(50):
-                mask_e = torch.ones((self.duration, self.height, self.width), dtype=torch.int32)
-                for _ in range(self.npred):
-                    mask_e *= self._sample_block_mask(p_size)
-                mask_e = mask_e.flatten()
-                mask_p = torch.argwhere(mask_e == 0).squeeze(-1)
-                mask_e = torch.nonzero(mask_e).squeeze(-1)
-                if mask_e.numel() > 0:
-                    break
-            min_keep_pred = min(min_keep_pred, mask_p.numel())
-            min_keep_enc = min(min_keep_enc, mask_e.numel())
-            masks_pred_list.append(mask_p)
-            masks_enc_list.append(mask_e)
-
-        if self.max_keep is not None:
-            min_keep_enc = min(min_keep_enc, self.max_keep)
-
-        masks_pred_list = [m[:min_keep_pred] for m in masks_pred_list]
-        masks_enc_list = [m[:min_keep_enc] for m in masks_enc_list]
-        return (
-            torch.utils.data.default_collate(masks_enc_list),
-            torch.utils.data.default_collate(masks_pred_list),
-        )
+    def __call__(self, batch_size, separate):
+        t,h,w=self._sample_block_size()
+        H,W=self.height,self.width
+        total=self.duration*H*W
+        offsets=torch.cartesian_prod(torch.arange(t),torch.arange(h),torch.arange(w))
+        dt,dy,dx=offsets.unbind(-1)
+        shape=(batch_size,self.npred,1)
+        times=torch.randint(self.duration-t+1,shape)+dt
+        # Circular spatial offsets give edge and central patches equal probability.
+        rows=(torch.randint(H,shape)+dy)%H
+        cols=(torch.randint(W,shape)+dx)%W
+        blocks=((times*H+rows)*W+cols).sort(-1).values
+        def context(indices):
+            keep=torch.ones(batch_size,total,dtype=torch.bool)
+            keep[:,self.max_context_duration*H*W:]=False
+            return keep.scatter_(1,indices.flatten(1),False)
+        keep=context(blocks)
+        empty=~keep.any(1)
+        if empty.any():
+            # Preserve a nonempty context even on a tiny, densely masked grid.
+            blocks[empty]=blocks[empty,:1].expand(-1,self.npred,-1)
+            keep=context(blocks)
+        def sample(mask,limit=None):
+            count=int(mask.sum(1).min())
+            if limit is not None: count=min(count,limit)
+            scores=torch.rand(mask.shape).masked_fill_(~mask,-1)
+            return scores.topk(count).indices.sort(1).values
+        return sample(keep,self.max_keep), list(blocks.unbind(1)) if separate else [sample(~keep)]

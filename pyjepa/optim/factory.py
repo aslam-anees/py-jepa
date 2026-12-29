@@ -33,7 +33,7 @@ def build_param_groups(
             if not p.requires_grad or id(p) in seen:
                 continue
             seen.add(id(p))
-            if exclude_bias_and_norm and ("bias" in n or p.ndim == 1):
+            if exclude_bias_and_norm and ("bias" in n or p.ndim == 1 or any(key in n for key in ("mask_token","pos_embed","position_embed"))):
                 nodecay_params.append(p)
             else:
                 decay_params.append(p)

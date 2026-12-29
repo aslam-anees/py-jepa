@@ -1,0 +1,15 @@
+# torch.save(views, "views.pt") with float32 shape (samples, views, 3, 32, 32)
+model:
+  type: lejepa
+  encoder: vit_micro
+  img_size: 32
+  patch_size: 8
+  sigreg_weight: 0.05
+  projection_dim: 128
+data:
+  path: views.pt
+training:
+  epochs: 10
+  device: auto
+  batch_size: 32
+  output_dir: runs/lejepa
