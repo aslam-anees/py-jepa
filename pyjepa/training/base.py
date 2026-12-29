@@ -479,13 +479,16 @@ class BaseTrainer:
 
     def backward_step(self, loss):
         """Catch invalid losses before updating any parameters."""
-        finite = torch.isfinite(loss.detach()).int()
-        if self.distributed:
-            dist.all_reduce(finite, op=dist.ReduceOp.MIN)
-        if not finite.item():
-            raise FloatingPointError(
-                f"Non-finite loss at step {self.state.step + 1}. Check inputs or enable debug."
-            )
+        # Keep immediate checks on CPU and in debug mode. On accelerators
+        # _flush validates every loss in the packed logging interval.
+        if self.device.type == "cpu" or self.config.debug:
+            finite = torch.isfinite(loss.detach()).int()
+            if self.distributed:
+                dist.all_reduce(finite, op=dist.ReduceOp.MIN)
+            if not finite:
+                raise FloatingPointError(
+                    f"Non-finite loss at step {self.state.step + 1}. Check inputs or enable debug."
+                )
         self.scaler.scale(loss / self._divisor).backward()
         if not self._last:
             return None

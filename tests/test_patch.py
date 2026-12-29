@@ -180,3 +180,9 @@ def test_monitor_config():
     trainer = type("Engine", (), dict(config=cfg))()
     pj.Checkpoint().configure(trainer)
     assert cfg.monitor == "val/loss" and cfg.mode == "max"
+
+
+def test_sync():
+    import inspect
+
+    assert "finite.item()" not in inspect.getsource(pj.BaseTrainer.backward_step)
