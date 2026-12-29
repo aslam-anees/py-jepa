@@ -116,3 +116,13 @@ def test_peak(tmp_path):
     engine = pj.IJEPATrainer(m.model, trainer.config, pj.IJEPAConfig(lr=1e-5))
     engine._schedule([0])
     assert max(engine.scheduler.step() for _ in range(200)) <= 1e-5
+
+
+def test_uint8():
+    m = pj.JEPA("lewm", action_dim=2, **small)
+    pipe = pj.pipeline("world-model-rollout", m.model, device="cpu")
+    x = torch.randint(256, (2, 3, 32, 32), dtype=torch.uint8)
+    a = torch.rand(2, 4, 2)
+    y = pipe(x, a)
+    assert y.shape[1] == 5
+    torch.testing.assert_close(y, pipe(x.float() / 255, a))

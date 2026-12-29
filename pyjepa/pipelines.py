@@ -212,7 +212,9 @@ class WorldModelRolloutPipeline(Pipeline):
     def __call__(self, initial_obs: Any, actions: Any) -> torch.Tensor:  # noqa: D401
         from .inference.rollout import rollout_latent
 
-        obs = self.preprocess(initial_obs)
+        from .data.transforms import pixel_float
+
+        obs = self.preprocess(pixel_float(torch.as_tensor(initial_obs)))
         if obs.ndim == 3:
             obs = obs.unsqueeze(0)
         if obs.ndim == 4:
