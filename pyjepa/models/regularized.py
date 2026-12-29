@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import torch
+from .contract import JointModel, StepOutput
 from torch import nn
 from torch.nn import functional as F
 
 from ..losses import SIGReg
 
 
-class _Regularized(nn.Module):
+class _Regularized(JointModel):
     def __init__(self, sigreg_weight: float, num_proj: int):
         super().__init__()
         if not 0 < sigreg_weight < 1 or num_proj < 1:

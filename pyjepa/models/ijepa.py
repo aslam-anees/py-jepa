@@ -17,13 +17,14 @@ import copy
 from typing import Optional, Tuple
 
 import torch
+from .contract import JointModel, StepOutput
 import torch.nn as nn
 import torch.nn.functional as F
 
 from ..utils.tensors import apply_masks
 
 
-class IJEPA(nn.Module):
+class IJEPA(JointModel):
     """End-to-end I-JEPA model: encoder + target-encoder + predictor."""
 
     def __init__(
@@ -40,6 +41,18 @@ class IJEPA(nn.Module):
         self.target_encoder.eval()
         for p in self.target_encoder.parameters():
             p.requires_grad = False
+
+    def prepare_batch(self,batch,ratio=.6):
+        from .contract import masked_batch
+        enc=getattr(self.encoder,"backbone",self.encoder)
+        grid=dict(crop_size=enc.input_size,patch_size=enc.patch_size,num_frames=enc.num_frames,tubelet_size=enc.tubelet_size)
+        return masked_batch(batch,grid,ratio)
+
+    def training_step(self,batch):
+        from ..training.ijepa import _extract_pixels
+        from ..losses import JEPALoss
+        data,enc,pred=self.prepare_batch(batch)
+        return StepOutput(JEPALoss()(*self(_extract_pixels(data),enc,pred)))
 
     def train(self, mode=True):
         super().train(mode)

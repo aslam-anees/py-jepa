@@ -89,38 +89,8 @@ class IJEPATrainer(BaseTrainer):
         self.loss_fn = JEPALoss(loss_exp=ijepa_config.loss_exp, reg_coeff=ijepa_config.reg_coeff)
 
     def val_step(self, batch):
-        data, masks_enc, masks_pred = _unpack(batch)
+        data, masks_enc, masks_pred = _unpack(batch) if isinstance(batch,(tuple,list)) and len(batch)==3 else self.model.prepare_batch(batch,getattr(self,"mask_ratio",.6))
         return self.loss_fn(*self.model(_extract_pixels(data), masks_enc, masks_pred))
-
-    def train_step(self, batch: Any) -> dict:
-        # Two valid input shapes from the mask collator:
-        #  (clips_tensor, masks_enc, masks_pred)
-        #  ((clips_dict_or_tensor, ...), masks_enc, masks_pred)
-        data, masks_enc, masks_pred = _unpack(batch)
-        x = _extract_pixels(data)
-
-        self.optimizer.zero_grad(set_to_none=True)
-        lr_now = self.scheduler.step()
-        wd_now = self.wd_scheduler.step()
-
-        with self.autocast:
-            preds, targets = self.model(x, masks_enc, masks_pred)
-            out = self.loss_fn(preds, targets)
-            loss = out["loss"]
-
-        grad_norm = self.backward_step(loss)
-
-        m = self.ema.update()
-
-        return {
-            "loss": loss.detach(),
-            **{k: v.detach() for k, v in out.items() if k != "loss"},
-            "lr": lr_now,
-            "wd": wd_now,
-            "ema": m,
-            "grad_norm": grad_norm or 0.0,
-        }
-
 
 def _unpack(batch: Any) -> Tuple[Any, Any, Any]:
     if isinstance(batch, (tuple, list)) and len(batch) == 3:

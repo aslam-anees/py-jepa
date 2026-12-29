@@ -155,51 +155,70 @@ class Experiment:
         on_step=None,
         on_epoch_end=None,
         collate_fn=None,
-        validation_data: torch.Tensor | None = None,
+        validation_data=None,callbacks=(),accumulate_steps=1,schedule_epochs=None,
+        monitor=None,mode="min",optimizer=None,objective=None,log_every=20,
     ):
-        """Train through epochs. LeJEPA takes paired views and temporal takes (N,T,C)."""
-        cfg = TrainConfig(
-            output_dir=output_dir,
-            device=device,
-            epochs=epochs,
-            amp_dtype=amp_dtype,
-            grad_clip=grad_clip,
-            resume=resume,
-            debug=debug,
-            seed=seed,
-            progress=progress,
-            save_every_epochs=save_every_epochs,
-        )
-        masked = self.kind in ("ijepa", "vjepa")
-        if masked and collate_fn is None:
-            if not 0 < mask_ratio < 1:
-                raise ValueError("Use 0 < mask_ratio < 1")
-            collate_fn = RandomPatchMaskCollator([dict(ratio=mask_ratio)], **self.grid)
+        """Train on tensors, a directory, Dataset or DataLoader."""
+        from .training.unified import Trainer
+        cfg=TrainConfig(output_dir=output_dir,device=device,epochs=epochs,amp_dtype=amp_dtype,
+            grad_clip=grad_clip,resume=resume,debug=debug,seed=seed,progress=progress,
+            save_every_epochs=save_every_epochs,accumulate_steps=accumulate_steps,
+            schedule_epochs=schedule_epochs,monitor=monitor,mode=mode,log_every=log_every)
+        trainer=Trainer(self,cfg,callbacks=callbacks,lr=lr,weight_decay=weight_decay,
+                    mask_ratio=mask_ratio,optimizer=optimizer,objective=objective)
+        return trainer.fit(x,validation_data,batch_size=batch_size,collate_fn=collate_fn,
+                           on_step=on_step,on_epoch_end=on_epoch_end)
 
-        def loader(data, shuffle):
-            self._validate(data, batch_size, training=True)
-            if not masked and min(len(data), batch_size) < 2:
-                raise ValueError("SIGReg needs at least two samples per batch")
-            # Merge a singleton tail into the preceding batch for SIGReg.
-            if not masked and len(data) % batch_size == 1:
-                sampler = torch.utils.data.RandomSampler(data) if shuffle else range(len(data))
-                return DataLoader(
-                    data, batch_sampler=_MergedBatches(sampler, batch_size), collate_fn=collate_fn
-                )
-            return DataLoader(data, batch_size=batch_size, shuffle=shuffle, collate_fn=collate_fn)
+    def get_config(self):
+        from copy import deepcopy
+        return deepcopy(self.config)
 
-        train = loader(x, True)
-        val = loader(validation_data, False) if validation_data is not None else None
-        if masked:
-            options = IJEPAConfig(lr=lr, weight_decay=weight_decay, warmup_epochs=min(15, epochs // 10))
-            trainer = IJEPATrainer(self.model, cfg, options, iterations_per_epoch=len(train))
-        else:
-            trainer = ObjectiveTrainer(self.model, cfg, lr=lr, weight_decay=weight_decay)
-        if on_step is not None:
-            trainer.on_step(on_step)
-        if on_epoch_end is not None:
-            trainer.on_epoch_end(on_epoch_end)
-        return trainer.fit(train, val)
+    def training_step(self,batch):
+        from .models.contract import StepOutput
+        step=getattr(self.model,"training_step",self.model)
+        return StepOutput(step(batch))
+
+    @torch.no_grad()
+    def evaluate(self,data,*,batch_size=8):
+        from .training.unified import make_loader
+        from .device import to_device
+        modes={m:m.training for m in self.model.modules()}
+        try:
+            self.model.eval()
+            total={}
+            count=0
+            for batch in make_loader(self,data,batch_size,False):
+                out=self.training_step(to_device(batch,next(self.model.parameters()).device))
+                for k,v in out.items():total[k]=total.get(k,0)+v
+                count+=1
+            if not count:raise ValueError("No evaluation batches")
+            return {k:float(v/count) for k,v in total.items()}
+        finally:
+            for module,mode in modes.items():module.training=mode
+
+    @torch.no_grad()
+    def encode(self,data,*,batch_size=8,**kwargs):
+        from .training.unified import dataset
+        from .training.ijepa import _extract_pixels
+        if torch.is_tensor(data) and self.kind in ("ijepa","vjepa","temporal","lejepa"):
+            return self.predict(data,batch_size=batch_size,**kwargs)
+        modes={m:m.training for m in self.model.modules()}
+        try:
+            self.model.eval()
+            loader=data if isinstance(data,DataLoader) else DataLoader(dataset(self,data),batch_size=batch_size)
+            result=[]
+            for batch in loader:
+                x=_extract_pixels(batch)
+                if self.kind=="lejepa" and x.ndim==5:x=x[:,0]
+                if self.kind in ("ijepa","vjepa","temporal","lejepa"):
+                    y=self.predict(x,batch_size=batch_size,**kwargs)
+                else:
+                    encode=getattr(self.model,"encode",None) or self.model.encoder
+                    y=encode(x.to(next(self.model.parameters()).device))
+                result.append(y.cpu())
+            return torch.cat(result)
+        finally:
+            for module,mode in modes.items():module.training=mode
 
     def predict(
         self,
@@ -210,6 +229,7 @@ class Experiment:
         normalize: bool = False,
     ) -> torch.Tensor:
         """Return ordered CPU embeddings, optionally L2-normalized after pooling."""
+        if self.kind not in ("ijepa","vjepa","lejepa","temporal"):return self.encode(x,batch_size=batch_size)
         self._validate(x, batch_size)
         _check(pooling, ["mean", "max", "none"])
         if normalize and pooling == "none":
@@ -228,6 +248,10 @@ class Experiment:
         from .diagnostics import embedding_stats
 
         return {**self.summary(), **embedding_stats(self.predict(x))}
+
+
+class JEPA(Experiment):
+    """High-level JEPA API. Use .model for direct PyTorch access."""
 
 
 class _MergedBatches:

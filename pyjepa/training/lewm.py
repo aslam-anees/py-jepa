@@ -60,16 +60,12 @@ class LeWMTrainer(BaseTrainer):
         )
         self.sigreg = SIGReg(knots=lewm_config.sigreg_knots, num_proj=lewm_config.sigreg_num_proj).to(self.device)
 
-    def train_step(self,batch):
-        self.optimizer.zero_grad(set_to_none=True)
-        lr=self.scheduler.step()
-        with self.autocast:
-            metrics=self.val_step(batch)
-        norm=self.backward_step(metrics["loss"])
-        return {**{k:v.detach() for k,v in metrics.items()},"lr":lr,"grad_norm":norm if norm is not None else 0.}
-
     def val_step(self,batch):
-        return world_loss(self.model,batch,self.lewm_config,self.sigreg)
+        cfg=self.lewm_config
+        if getattr(self,"infer_horizon",False):
+            from dataclasses import replace
+            cfg=replace(cfg,num_preds=batch["pixels"].size(1)-cfg.history_size)
+        return world_loss(self.model,batch,cfg,self.sigreg)
 
 
 def prediction_errors(model,z,actions,history,steps):

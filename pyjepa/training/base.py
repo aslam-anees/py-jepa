@@ -24,6 +24,8 @@ from typing import Any, Callable, Optional
 
 import torch
 import torch.nn as nn
+import torch.distributed as dist
+from .callbacks import RunLogger,Checkpoint,link_checkpoint
 from tqdm import tqdm
 
 from ..device.backend import autocast_dtype_for, get_device, seed_all, to_device
@@ -79,6 +81,11 @@ class BaseTrainer:
         if config.accumulate_steps<1 or config.mode not in ("min","max"):
             raise ValueError("Use positive accumulate_steps and mode min or max")
         self.config = config
+        self.distributed=dist.is_initialized() and dist.get_world_size()>1
+        self.primary=not self.distributed or dist.get_rank()==0
+        self.stop_training=False
+        self.callbacks=[]
+        self.ddp=None
         self.device = get_device(config.device)
         seed_all(config.seed, deterministic=config.deterministic)
 
@@ -97,7 +104,7 @@ class BaseTrainer:
         self._divisor=1
         self.ckpt = CheckpointManager(config.output_dir, keep_last=config.keep_last_ckpts)
         self.metrics = MetricTracker(
-            csv_path=Path(config.output_dir) / "metrics.csv",
+            csv_path=Path(config.output_dir) / "metrics.csv" if self.primary else None,
             log_every=config.log_every,
         )
 
@@ -117,8 +124,30 @@ class BaseTrainer:
 
     # --- To be implemented by subclasses ------------------------------------
 
-    def train_step(self, batch: Any) -> dict:
-        raise NotImplementedError
+    def training_metrics(self,batch):
+        return self.val_step(batch)
+
+    def train_step(self,batch):
+        """One microbatch. Schedules, optimizer and EMA advance once per update."""
+        if self._first:
+            self.optimizer.zero_grad(set_to_none=True)
+            self._rates={}
+            for name,key in (("scheduler","lr"),("wd_scheduler","wd")):
+                if hasattr(self,name): self._rates[key]=getattr(self,name).step()
+        with self.autocast:
+            metrics=self.ddp(batch) if self.ddp is not None else self.training_metrics(batch)
+        norm=self.backward_step(metrics["loss"])
+        result={k:v.detach() if torch.is_tensor(v) else v for k,v in metrics.items()}
+        result.update(self._rates)
+        if self._last:
+            result["grad_norm"]=norm if norm is not None else 0.
+            if hasattr(self,"ema") and self._updated: result["ema"]=self.ema.update()
+        return result
+
+    def _emit(self,hook,*args):
+        for callback in self.callbacks:
+            getattr(callback,hook)(self,*args)
+
 
     # --- Shared loop --------------------------------------------------------
 
@@ -139,12 +168,28 @@ class BaseTrainer:
         Returns:
             Final :class:`TrainState` with step/epoch/loss counters.
         """
+        self.recorder=next((c for c in self.callbacks if isinstance(c,RunLogger)),None)
+        if self.recorder is None:
+            self.recorder=RunLogger()
+            self.callbacks.insert(0,self.recorder)
+        for callback in self.callbacks:
+            if isinstance(callback,Checkpoint):callback.configure(self)
+        if self.distributed:
+            from torch.nn.parallel import DistributedDataParallel
+            self.ddp=DistributedDataParallel(_Objective(self.model,self.training_metrics),
+                device_ids=[self.device.index or torch.cuda.current_device()] if self.device.type=="cuda" else None,
+                find_unused_parameters=True)
         for label,loader in (("train",train_loader),("val",val_loader)):
+            if self.distributed and isinstance(loader,torch.utils.data.DataLoader) and not isinstance(_sampler(loader),torch.utils.data.DistributedSampler):
+                raise ValueError("Use DistributedSampler with distributed DataLoaders")
             for name,obj in (("loader",loader),("sampler",getattr(loader,"sampler",None))):
                 generator=getattr(obj,"generator",None)
                 if isinstance(generator,torch.Generator):
                     self.generators[label+name]=generator
         self._schedule(train_loader)
+        if self.distributed:
+            # Check for existing runs before rank zero starts writing.
+            dist.barrier()
         if self.config.resume:
             if not self.ckpt.latest_path.exists():
                 raise FileNotFoundError(f"No checkpoint to resume in {self.config.output_dir}")
@@ -167,13 +212,19 @@ class BaseTrainer:
         if start_epoch >= self.config.epochs:
             logger.info("Requested epochs already completed")
             return self.state
+        if self.distributed:dist.barrier()
+        self._emit("on_fit_start")
         for epoch in range(start_epoch, self.config.epochs):
+            for loader in (train_loader,val_loader):
+                sampler=_sampler(loader)
+                if hasattr(sampler,"set_epoch"): sampler.set_epoch(epoch)
             self.state.epoch = epoch
             self.metrics.meters.clear()
             self._train_epoch(train_loader)
             if val_loader is not None:
                 self._validate(val_loader)
             summary = self.metrics.summary()
+            if val_loader is not None:self._emit("on_validation_end",summary)
             self.state.extra.setdefault("history", []).append(summary)
             loss = summary.get("val/loss", summary.get("loss"))
             if loss is not None:
@@ -184,15 +235,24 @@ class BaseTrainer:
             value=summary.get(key)
             improved=value is not None and (value<self.best_metric if self.config.mode=="min" else value>self.best_metric)
             if improved: self.best_metric=value
+            self._emit("on_epoch_end",summary)
             for fn in self._on_epoch_end: fn(self)
             self.state.epoch = epoch + 1
-            if self.config.save_every_epochs:
+            if self.distributed:
+                stop=torch.tensor(int(self.stop_training),device=self.device)
+                dist.all_reduce(stop,op=dist.ReduceOp.MAX)
+                self.stop_training=bool(stop)
+            if self.primary and self.config.save_every_epochs:
                 if improved:
                     from ..utils.checkpoint import save_checkpoint
                     save_checkpoint(self.ckpt.root/"ckpt-best.pt",self.state_dict())
-                if self.state.epoch % self.config.save_every_epochs==0 or self.state.epoch==self.config.epochs:
+                    link_checkpoint(self.ckpt.root/"ckpt-best.pt","best.pt")
+                if self.state.epoch % self.config.save_every_epochs==0 or self.state.epoch==self.config.epochs or self.stop_training:
                     self.save_checkpoint()
 
+            if self.stop_training:break
+        self._emit("on_fit_end")
+        if not self.primary:return self.state
         # Print end-of-training summary
         elapsed = time.time() - self._fit_start_time
         final_metrics = {k: m.avg for k, m in self.metrics.meters.items()}
@@ -203,7 +263,7 @@ class BaseTrainer:
                 model_name=model_name,
                 total_params=total_params,
                 device=str(self.device),
-                epochs=self.config.epochs - start_epoch,
+                epochs=self.state.epoch - start_epoch,
                 total_steps=self.state.step - start_step,
                 elapsed=elapsed,
                 final_metrics=final_metrics,
@@ -235,53 +295,79 @@ class BaseTrainer:
             self.ema.schedule.total=total
         logger.info(f"Schedule • {total} optimizer steps • {warmup} warmup • peak LR {options.lr:g}")
 
-    def _train_epoch(self, loader) -> None:
-        self.model.train()
-        t0 = time.time()
-        live = self.config.progress and sys.stderr.isatty()
-        label = f"Epoch {self.state.epoch + 1}/{self.config.epochs}"
-        start = self.state.step
-        with tqdm(loader, desc=label, dynamic_ncols=True, disable=not live, colour="cyan") as bar:
-            for batch in bar:
-                batch = to_device(batch, self.device)
-                with torch.autograd.detect_anomaly() if self.config.debug else nullcontext():
-                    metrics = self.train_step(batch)
-                self.state.step += 1
-                values = {
-                    k: float(v)
-                    for k, v in metrics.items()
-                    if torch.is_tensor(v) or isinstance(v, (int, float))
-                }
+    def _flush(self,rows,split):
+        # Batch scalar transfer and distributed reduction at logging boundaries.
+        keys=list(rows[0])
+        packed=torch.stack([torch.stack([torch.as_tensor(row.get(k,0.),device=self.device).float() for k in keys]) for row in rows])
+        if self.distributed:
+            dist.all_reduce(packed)
+            packed.div_(dist.get_world_size())
+        for offset,row in enumerate(packed.cpu().tolist(),1-len(rows)):
+            values=dict(zip(keys,row))
+            if not all(math.isfinite(v) for v in row):
+                raise FloatingPointError(f"Non-finite {split} metric at step {self.state.step}")
+            if split=="train":
+                self.metrics.global_step=self.state.step+offset-1
                 self.metrics.step(**values)
-                if live:
-                    bar.set_postfix(
-                        {k: f"{v:.4g}" for k, v in values.items() if k in ("loss", "lr", "grad_norm")},
-                        refresh=False,
-                    )
-                for fn in self._on_step:
-                    fn(self, metrics)
-        if self.state.step == start:
-            raise ValueError("No training batches. Check dataset size, batch_size and drop_last.")
+            else:
+                self.metrics.update(**{"val/"+k:v for k,v in values.items()})
+                if self.primary:self.metrics._csv_append(values,split="val")
+        rows.clear()
+        return values
 
-        # Epoch summary line
-        elapsed = time.time() - t0
-        loss_avg = self.metrics.meters.get("loss")
-        loss_str = f"{loss_avg.avg:.4f}" if loss_avg and loss_avg.count > 0 else "n/a"
-        logger.info(f"epoch {self.state.epoch + 1}/{self.config.epochs} | {elapsed:.1f}s | loss={loss_str}")
+    def _train_epoch(self,loader):
+        self.model.train()
+        live=self.primary and self.config.progress and sys.stderr.isatty()
+        label=f"Epoch {self.state.epoch+1}/{self.config.epochs}"
+        limit=self.config.accumulate_steps
+        try: length=len(loader)
+        except TypeError:
+            if limit>1:raise ValueError("Accumulation requires a sized loader") from None
+            length=None
+        rows=[]
+        start=self.state.step
+        with tqdm(loader,desc=label,dynamic_ncols=True,disable=not live,colour="cyan") as bar:
+            for index,batch in enumerate(bar):
+                self._first=index%limit==0
+                if self._first:
+                    self._divisor=min(limit,length-index) if length is not None else 1
+                    sums={}
+                self._last=index%limit==self._divisor-1
+                self.batch=to_device(batch,self.device)
+                sync=self.ddp.no_sync() if self.ddp is not None and not self._last else nullcontext()
+                with sync,torch.autograd.detect_anomaly() if self.config.debug else nullcontext():
+                    metrics=self.train_step(self.batch)
+                for key,value in metrics.items():
+                    if isinstance(value,(float,int,torch.Tensor)):
+                        sums[key]=sums.get(key,0)+value/(self._divisor if key not in ("ema","grad_norm") else 1)
+                if not self._last:continue
+                self.state.step+=1
+                self._emit("on_step_end",sums)
+                for fn in self._on_step:fn(self,sums)
+                rows.append(sums)
+                if len(rows)>=max(1,self.config.log_every) or index+1==length:
+                    values=self._flush(rows,"train")
+                    if live:bar.set_postfix({k:f"{v:.4g}" for k,v in values.items() if k in ("loss","lr","grad_norm")},refresh=False)
+        if rows:self._flush(rows,"train")
+        self.batch=None
+        if self.state.step==start: raise ValueError("No training batches. Check dataset size and batch_size")
+        summary=self.metrics.summary()
+        self.recorder.record(self,"train",summary)
+        if self.primary:logger.info(f"{label} • loss {summary.get('loss',float('nan')):.5g}")
 
-    def _validate(self, loader) -> None:
+    @torch.no_grad()
+    def _validate(self,loader):
         self.model.eval()
-        with torch.no_grad():
-            for batch in loader:
-                batch = to_device(batch, self.device)
-                try:
-                    metrics = self.val_step(batch)
-                except NotImplementedError:
-                    return
-                if metrics:
-                    values={k:float(v) for k,v in metrics.items()}
-                    self.metrics.update(**{f"val/{k}":v for k,v in values.items()})
-                    if self.metrics._csv_path is not None: self.metrics._csv_append(values,split="val")
+        rows=[]
+        for batch in loader:
+            try:metrics=self.val_step(to_device(batch,self.device))
+            except NotImplementedError:return
+            if metrics:rows.append(metrics)
+            if len(rows)>=max(1,self.config.log_every):self._flush(rows,"val")
+        if rows:self._flush(rows,"val")
+        result={k[4:]:v for k,v in self.metrics.summary().items() if k.startswith("val/")}
+        if not result:raise ValueError("No validation batches")
+        self.recorder.record(self,"val",result)
 
     def val_step(self, batch: Any) -> dict:
         raise NotImplementedError
@@ -294,15 +380,20 @@ class BaseTrainer:
 
     def backward_step(self, loss):
         """Catch invalid losses before updating any parameters."""
-        if not torch.isfinite(loss.detach()).item():
+        finite=torch.isfinite(loss.detach()).int()
+        if self.distributed:dist.all_reduce(finite,op=dist.ReduceOp.MIN)
+        if not finite.item():
             raise FloatingPointError(
                 f"Non-finite loss at step {self.state.step + 1}. Check inputs or enable debug."
             )
-        self.scaler.scale(loss).backward()
+        self.scaler.scale(loss/self._divisor).backward()
+        if not self._last:return None
+        scale=self.scaler.get_scale() if self.scaler.is_enabled() else None
         self.scaler.unscale_(self.optimizer)
         norm = self.clip_grads(self.model.parameters())
         self.scaler.step(self.optimizer)
         self.scaler.update()
+        self._updated=scale is None or self.scaler.get_scale()>=scale
         return norm
 
     def clip_grads(self, params) -> Optional[float]:
@@ -310,7 +401,7 @@ class BaseTrainer:
             if not self.config.debug:
                 return None
         limit = self.config.grad_clip or float("inf")
-        return float(
+        return (
             torch.nn.utils.clip_grad_norm_(
                 list(params),
                 limit if limit > 0 else float("inf"),
@@ -319,10 +410,12 @@ class BaseTrainer:
         )
 
     def save_checkpoint(self, extra: Optional[dict] = None) -> Path:
+        if not self.primary:return self.ckpt.latest_path
         state = self.state_dict()
         if extra:
             state.update(extra)
         path = self.ckpt.save(state, step=self.state.step)
+        link_checkpoint(self.ckpt.latest_path,"last.pt")
         logger.info(f"saved checkpoint → {path}")
         return path
 
@@ -345,6 +438,7 @@ class BaseTrainer:
             "history": self.state.extra.get("history", []),
             "config": {**vars(self.config), "output_dir": str(self.config.output_dir)},
             "best_metric": self.best_metric,
+            "format_version":2,
             "rng": torch.get_rng_state(),
             "random":random.getstate(),
             "numpy":_numpy_state(),
@@ -365,7 +459,11 @@ class BaseTrainer:
         self.state.extra["history"] = sd.get("history", [])
         for key, obj in self._components():
             if key in sd and sd[key]:
-                obj.load_state_dict(sd[key])
+                try:
+                    obj.load_state_dict(sd[key])
+                except ValueError:
+                    if key!="optimizer" or "format_version" in sd:raise
+                    logger.warning("Legacy weight decay groups differ. Restored model but restarted optimizer.")
             elif key in ("scheduler", "wd_scheduler", "momentum"):
                 obj.load_state_dict({"step": self.state.step})
         if "rng" in sd:
@@ -389,3 +487,17 @@ def _unwrap(model: nn.Module) -> nn.Module:
 def _numpy_state():
     name,keys,*rest=np.random.get_state()
     return (name,keys.tolist(),*rest)
+
+def _sampler(loader):
+    return getattr(getattr(loader,"batch_sampler",None),"sampler",getattr(loader,"sampler",None))
+
+
+class _Objective(nn.Module):
+    """Ensure DDP sees the full loss graph, including non-forward model methods."""
+    def __init__(self,model,step):
+        super().__init__()
+        self.model=model
+        self.step=step
+
+    def forward(self,batch):
+        return self.step(batch)

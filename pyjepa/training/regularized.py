@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import torch
+from ..optim.factory import build_optimizer
 
 from .base import BaseTrainer
 
@@ -12,16 +12,8 @@ class ObjectiveTrainer(BaseTrainer):
 
     def __init__(self, model, config, *, lr=1e-3, weight_decay=0.04, optimizer=None):
         super().__init__(model, config)
-        self.optimizer = optimizer or torch.optim.AdamW(
-            self.model.parameters(), lr=lr, weight_decay=weight_decay
-        )
-
-    def train_step(self, batch):
-        self.optimizer.zero_grad(set_to_none=True)
-        with self.autocast:
-            metrics = self.model(batch)
-        norm = self.backward_step(metrics["loss"])
-        return {**{k: v.detach() for k, v in metrics.items()}, "grad_norm": norm or 0.0}
+        self.optimizer = optimizer or build_optimizer([model],lr=lr,weight_decay=weight_decay)
 
     def val_step(self, batch):
-        return self.model(batch)
+        if isinstance(batch,(list,tuple)) and len(batch)==1:batch=batch[0]
+        return getattr(self.model,"training_step",self.model)(batch)

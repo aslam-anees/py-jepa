@@ -48,8 +48,13 @@ class SIGReg(nn.Module):
         self.register_buffer("weights", weights * window)
 
     def forward(self, proj: torch.Tensor) -> torch.Tensor:
+        distributed=torch.distributed.is_initialized() and torch.distributed.get_world_size()>1
+        if distributed:
+            from torch.distributed.nn.functional import all_gather
+            proj=torch.cat(all_gather(proj.contiguous()),dim=-2)
         # Random projection matrix (D, num_proj), columns L2-normalized
         A = torch.randn(proj.size(-1), self.num_proj, device=proj.device, dtype=proj.dtype)
+        if distributed:torch.distributed.broadcast(A,0)
         A = A.div_(A.norm(p=2, dim=0).clamp_min_(1e-8))
 
         # x_t: (T, B, num_proj, knots)

@@ -123,11 +123,15 @@ from . import quantize, export, distributed, loggers, serve as _serve_module
 from . import data, inference, losses, masks, models, nn, planning, training, utils  # noqa: F401
 
 from .diagnostics import embedding_stats
-from .experiment import Experiment
+from .experiment import Experiment,JEPA
+from .training.unified import Trainer
+from .training.callbacks import Callback,Checkpoint,EarlyStopping,RunLogger
 from .models.regularized import LeJEPA, TemporalJEPA
 from .training.regularized import ObjectiveTrainer
 
-__all__ = [
+from .registry import register_mask,create_mask,register_planner,create_planner,register_loss,create_loss,register_environment,create_environment
+
+__all__ = ['register_mask','create_mask','register_planner','create_planner','register_loss','create_loss','register_environment','create_environment',"Callback","Checkpoint","EarlyStopping","RunLogger","JEPA","Trainer",
     "embedding_stats",
     "LeJEPA",
     "TemporalJEPA",

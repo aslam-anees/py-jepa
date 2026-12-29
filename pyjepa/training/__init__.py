@@ -14,7 +14,10 @@ from .vjepa import VJEPAConfig, VJEPATrainer, train_vjepa
 
 from .regularized import ObjectiveTrainer
 
-__all__ = [
+from .unified import Trainer
+from .callbacks import Callback, Checkpoint, EarlyStopping, RunLogger
+
+__all__ = ["Trainer","Callback","Checkpoint","EarlyStopping","RunLogger",
     "ObjectiveTrainer",
     "BaseTrainer",
     "FinetuneConfig",

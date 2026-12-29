@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import Optional
 
 import torch
+from .contract import JointModel, StepOutput
 import torch.nn as nn
 import torch.nn.functional as F
 from einops import rearrange
@@ -93,7 +94,7 @@ class ARPredictor(nn.Module):
         return self.transformer(x, c)
 
 
-class LeWM(nn.Module):
+class LeWM(JointModel):
     """Latent end-to-end world model.
 
     Composed of:
@@ -140,6 +141,12 @@ class LeWM(nn.Module):
             return out.mean(dim=1)
         return out
 
+    def training_step(self,batch):
+        from ..training.lewm import LeWMConfig,world_loss
+        from ..losses import SIGReg
+        cfg=LeWMConfig(history_size=self.history_size,num_preds=batch["pixels"].size(1)-self.history_size)
+        return StepOutput(world_loss(self,batch,cfg,SIGReg().to(batch["pixels"].device)))
+
     def encode(self, info: dict) -> dict:
         """Encode observations (and optionally actions) into embeddings.
 
@@ -150,6 +157,7 @@ class LeWM(nn.Module):
             info["emb"]:    ``(B, T, D)``
             info["act_emb"]: ``(B, T, A_emb)`` if action present.
         """
+        if torch.is_tensor(info):return self.encode({"pixels":info})["emb"]
         from ..data.transforms import pixel_float
         pixels=pixel_float(info["pixels"])
         # Auto-promote single-frame (B, C, H, W) to (B, 1, C, H, W) for goal encoding

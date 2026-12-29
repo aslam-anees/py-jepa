@@ -131,10 +131,9 @@ class LinearProbeTrainer(BaseTrainer):
             T_max=total,
         )
 
-    def train_step(self, batch) -> dict:
+    def training_metrics(self, batch) -> dict:
         x, y = batch if isinstance(batch, (list, tuple)) else (batch["image"], batch["label"])
-        self.optimizer.zero_grad(set_to_none=True)
-        lr_now = self.scheduler.step()
+
 
         if self.ft_config.mixup > 0:
             lam = torch.distributions.Beta(self.ft_config.mixup, self.ft_config.mixup).sample().item()
@@ -151,13 +150,13 @@ class LinearProbeTrainer(BaseTrainer):
             loss_b = F.cross_entropy(logits, y_b, label_smoothing=self.ft_config.label_smoothing) if lam < 1.0 else 0.0
             loss = lam * loss_a + (1 - lam) * loss_b if lam < 1.0 else loss_a
 
-        self.backward_step(loss)
+
 
         with torch.no_grad():
             pred = logits.argmax(dim=-1)
             acc = (pred == y).float().mean()
 
-        return {"loss": loss.detach(), "acc": acc, "lr": lr_now}
+        return {"loss":loss,"acc":acc}
 
     @torch.no_grad()
     def val_step(self, batch) -> dict:
