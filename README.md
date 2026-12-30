@@ -1,5 +1,7 @@
 # pyjepa
 
+[![PyPI Downloads](https://static.pepy.tech/personalized-badge/pyjepa?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/pyjepa)
+
 Train joint embedding models on images, video, time series and action-conditioned trajectories. Start with tensors and use the same PyTorch modules in a custom training loop.
 
 ```bash
@@ -855,4 +857,8 @@ If you use `pyjepa` in your research, please cite the relevant works:
 
 ## License
 
-See the [license file](https://github.com/aslam-anees/py-jepa/blob/src/LICENSE) distributed with the package.
+Feel free to use PyJEPA to train and deploy AI models, build software and ship commercial products that do not compete with PyJEPA.
+
+Starting with 0.6.1, PyJEPA is source-available under the [PolyForm Perimeter License 1.0.1](https://polyformproject.org/licenses/perimeter/1.0.1). You may modify and share the software under those terms. You may not use it to offer a competing product to others, even for free. This includes competing libraries, services and plug-ins.
+
+When sharing copies, include the license or its URL and preserve applicable notices. See the [license](https://github.com/aslam-anees/py-jepa/blob/v0.6.1/LICENSE) and [third-party notices](https://github.com/aslam-anees/py-jepa/blob/v0.6.1/NOTICE). Earlier releases retain their original licenses.
