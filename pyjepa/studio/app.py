@@ -2091,9 +2091,13 @@ def simulator():
     title("Simulator", "Solid is what happens. The dashed ghost is what the model expected.")
     source = st.selectbox(
         "Source",
-        ["Built-in and Gymnasium", "MuJoCo arm", "Newton URDF", "MATLAB function (experimental)"],
+        ["Built-in and Gymnasium", "MuJoCo arm", "MuJoCo gripper", "Newton URDF", "MATLAB function (experimental)"],
         key="sim_source",
     )
+    if source == "MuJoCo gripper":
+        from pyjepa.robo.studio import grasp_lab
+
+        return grasp_lab(chart, download)
     if source == "MuJoCo arm":
         from pyjepa.robo.studio import arm_lab
 

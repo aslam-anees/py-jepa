@@ -5,7 +5,10 @@ import time
 import pytest
 
 
-def test_record():
+def test_record(monkeypatch):
+    import uuid
+
+    monkeypatch.setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST")
     rclpy = pytest.importorskip("rclpy")
     from sensor_msgs.msg import Image, JointState
     from std_msgs.msg import Float32MultiArray
@@ -13,7 +16,7 @@ def test_record():
     from pyjepa.robo import ROSRecorder
 
     rclpy.init()
-    node = rclpy.create_node("pyjepa_record_test")
+    node = rclpy.create_node("pyjepa_record_test", namespace=f"/pyjepa_test_{uuid.uuid4().hex}")
     try:
         rgb = node.create_publisher(Image, "camera", 10)
         cmd = node.create_publisher(Float32MultiArray, "command", 10)

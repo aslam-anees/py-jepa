@@ -128,3 +128,54 @@ def test_lab():
     next(b for b in ui.button if b.label == "Run reach").click().run()
     assert not ui.exception
     assert float(ui.metric[0].value.split()[0]) < 1
+
+
+def test_grid_from_real_scan():
+    env = robot()
+    origin = [0.205, 0.505, 0.0]
+    angles = [-np.pi / 2, np.pi / 2]
+    grid = robo.OccupancyGrid((201, 201), 0.01, origin=(-1.0, -1.0))
+    scan = env.scan(origin, angles, max_range=0.4)
+    grid.update(origin[:2], angles, scan, max_range=0.4)
+    assert not grid.blocked(unknown=False).any()
+    grid.update(origin[:2], angles, env.scan(origin, angles, max_range=1.0), max_range=1.0)
+    hit = grid.cell([0.205, 0.035])
+    assert grid.blocked(unknown=False)[hit]
+    assert not grid.blocked()[grid.cell(origin[:2])]
+    assert grid.blocked(radius=0.02, unknown=False)[hit[0] + 2, hit[1]]
+
+
+def test_rrt():
+    from pyjepa.robo.navigation import _line
+
+    grid = np.zeros((21, 21), bool)
+    grid[:16, 10] = True
+    path = robo.rrt(grid, (2, 2), (2, 18), seed=2)
+    assert path and path == robo.rrt(grid, (2, 2), (2, 18), seed=2)
+    assert all(not grid[p] for a, b in zip(path, path[1:]) for p in _line(a, b))
+    assert not robo.rrt([[0, 1], [1, 0]], (0, 0), (1, 1), iterations=10)
+
+
+def test_grasp_physics():
+    pytest.importorskip("mujoco")
+    held = robo.grasp(2, render=True)
+    assert held["lifted"] and held["image"].shape == (256, 256, 3)
+    assert held["contacts"].max() >= 2
+    for trace in (robo.grasp(0.2), robo.grasp(2, mass=0.9), robo.grasp(2, friction=0.05)):
+        assert not trace["lifted"]
+        assert trace["slip"][-1] > 0.1
+
+
+def test_gripper_lab():
+    pytest.importorskip("mujoco")
+    st = pytest.importorskip("streamlit.testing.v1")
+    from pathlib import Path
+
+    from pyjepa import studio
+
+    source = Path(studio.__file__).with_name("app.py").read_text(encoding="utf8").rsplit("main()", 1)[0]
+    ui = st.AppTest.from_string(source + "simulator()", default_timeout=60).run()
+    ui.selectbox(key="sim_source").select("MuJoCo gripper").run()
+    next(b for b in ui.button if b.label == "Test grip").click().run()
+    assert not ui.exception
+    assert float(ui.metric[0].value.split()[0]) > 10

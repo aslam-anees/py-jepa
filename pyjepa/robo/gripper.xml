@@ -1,0 +1,33 @@
+<mujoco model="parallel jaw lift">
+  <option timestep="0.001" cone="elliptic" iterations="60"/>
+  <default>
+    <joint type="slide" damping="1"/>
+    <geom type="box" friction="1 .005 .0001" solref=".006 1" />
+  </default>
+  <worldbody>
+    <light pos="0 -.2 .5"/>
+    <camera name="front" pos="0 -.48 .11" xyaxes="1 0 0 0 0 1"/>
+    <geom type="plane" size=".2 .2 .01" rgba=".2 .25 .3 1"/>
+    <body name="block" pos="0 0 .025">
+      <freejoint/>
+      <geom name="cube" size=".025 .025 .025" mass=".1" rgba=".95 .55 .1 1"/>
+    </body>
+    <body name="lift" pos="0 0 .025" gravcomp="1">
+      <joint name="height" axis="0 0 1" range="0 .16"/>
+      <geom pos="0 0 .075" size=".07 .012 .008" mass=".1"/>
+      <body pos="-.055 0 0" gravcomp="1">
+        <joint name="left" axis="1 0 0" range="0 .04"/>
+        <geom name="pad_l" pos="0 0 .023" size=".008 .018 .044" mass=".05" rgba=".1 .6 .9 1"/>
+      </body>
+      <body pos=".055 0 0" gravcomp="1">
+        <joint name="right" axis="-1 0 0" range="0 .04"/>
+        <geom name="pad_r" pos="0 0 .023" size=".008 .018 .044" mass=".05" rgba=".1 .6 .9 1"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position joint="height" kp="1000" kv="32" ctrlrange="0 .16"/>
+    <motor joint="left" ctrlrange="0 10"/>
+    <motor joint="right" ctrlrange="0 10"/>
+  </actuator>
+</mujoco>

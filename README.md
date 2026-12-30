@@ -1,6 +1,6 @@
 # pyjepa
 
-[![PyPI Downloads](https://static.pepy.tech/personalized-badge/pyjepa?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/pyjepa)
+[![PyPI Downloads](https://static.pepy.tech/personalized-badge/pyjepa?period=total&units=NONE&left_color=BLACK&right_color=BLUE&left_text=downloads)](https://pepy.tech/projects/pyjepa)
 
 Train joint embedding models on images, video, time series and action-conditioned trajectories. Start with tensors and use the same PyTorch modules in a custom training loop.
 

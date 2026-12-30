@@ -61,3 +61,60 @@ clips = default_collate(list(islice(windows, 32)))
 Use one episode per bag. Images must be raw rgb8 or bgr8. Commands are Float32MultiArray or Float64MultiArray. Optional JointState positions must retain joint order. At each image the reader holds the most recent command and joint sample by bag timestamp. Missing or stale samples and image gaps over max_age seconds interrupt windows. Use this only for held commands. Faster subframe control sequences require separate resampling. There is no live ROS node or hardware control.
 
 For already decoded LeRobot data use `robo.from_lerobot(dataset, image="observation.images.front")` on ordered rows with CHW frames. For RLDS use `robo.from_rlds(episodes, image="image", action=lambda step: step["action"]["world_vector"])` on nested unbatched episodes with HWC frames. Both accept a state key, window and stride. Pass CPU data in uint8 or normalized [0,1] floats. Dataset downloads and decoding remain in your existing data pipeline. Match the model image size, action dimension and history plus prediction length to the clips.
+
+## Record live ROS 2 windows
+
+Use your existing ROS 2 Python environment with rclpy, sensor_msgs and std_msgs.
+The adapter subscribes only. The application owns the executor and the node.
+
+```python
+from pyjepa.robo import ROSRecorder
+
+recorder = ROSRecorder(node, image="/camera/image_raw", action="/cmd",
+                       state="/joint_states", window=7, max_age=.1)
+# While the node is spinning, poll from your application.
+clip = recorder.latest()
+# On episode boundaries and before destroying the node, respectively
+recorder.reset()
+recorder.close()
+```
+
+An incomplete or stale window returns `None`. Use `precision=64` for Float64MultiArray.
+Receipt time uses the local monotonic clock. Commands are held until the next sample.
+Only use this alignment for streams with negligible transport skew. The adapter stores one window and never publishes a motor command.
+
+## Map and plan
+
+Use world-frame XY poses in metres and world-frame angles in radians. For a robot-mounted sensor, add the heading to each beam angle. Pass the same max range for the scan and the grid. The grid treats maximum-range readings as free space, keeps unknown cells blocked by default and accepts a robot radius for obstacle inflation.
+
+```python
+import numpy as np
+from pyjepa import robo, sim
+
+env = sim.make(f"mujoco:{robo.REACHER}")
+grid = robo.OccupancyGrid((100, 100), .02, origin=(-1., -1.))
+angles = np.linspace(-np.pi, np.pi, 720, endpoint=False)
+for xy in [(-.4, .4), (-.4, -.4), (.6, .4), (.6, -.4)]:
+    ranges = env.scan([*xy, 0.], angles, max_range=3.)
+    grid.update(xy, angles, ranges, max_range=3.)
+env.close()
+blocked = grid.blocked(radius=.05)
+start, goal = grid.cell((.4, .4)), grid.cell((.4, -.4))
+path = robo.astar(blocked, start, goal)
+waypoints = robo.rrt(blocked, start, goal, seed=7)
+```
+
+The scan poses above are known simulation inputs. A* returns adjacent cells. RRT returns line-connected waypoints and can exhaust its sampling budget. Both return an empty list if no path is found. Verify clearance against the full robot geometry before using any path.
+
+## Test a grip
+
+Open **Studio → Simulator → MuJoCo gripper**. Change the mass, force per jaw and friction. The lift command starts after 0.4 seconds. A free block interacts with two pads and the floor. A lift counts as successful if the block finishes more than 10 cm above its initial height.
+
+```python
+from pyjepa import robo
+
+trace = robo.grasp(force=2., mass=.1, friction=.8)
+print(trace["lifted"], trace["slip"][-1])
+```
+
+Height and vertical slip are in metres. Contacts count all active simulation contacts, including floor contact. This small experiment illustrates sensitivity to contact parameters and does not predict the capacity of a real gripper.
