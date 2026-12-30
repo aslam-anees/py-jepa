@@ -43,6 +43,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Alternative policy environments pin incompatible Transformers versions.
+openvla = ["transformers==4.40.1", "tokenizers==0.19.1", "timm==0.9.16", "accelerate>=0.28,<1", "sentencepiece>=0.2"]
+fineart = ["lerobot[fineart-vla]==0.7.1"]
 vla = ["vla-eval>=0.11,<0.12; python_version >= '3.11'"]
 robo = ["websockets>=14", "mujoco>=3.3,<5", "rosbags>=0.10.10,<0.12; python_version >= '3.10'"]
 sim = ["gymnasium>=1.1","Pillow>=10"]

@@ -31,7 +31,7 @@ for name in ("training", "planner", "simulator"):
     )
     assert (root / "docs" / "images" / f"studio-{name}.jpg").read_bytes().startswith(b"\xff\xd8")
 with zipfile.ZipFile(wheel) as archive:
-    for path in ["pyjepa/py.typed", "pyjepa/robo/reacher.xml", "pyjepa/robo/gripper.xml", "pyjepa/vla/__init__.py"]:
+    for path in ["pyjepa/py.typed", "pyjepa/robo/reacher.xml", "pyjepa/robo/gripper.xml", "pyjepa/robo/pen.xml", "pyjepa/vla/__init__.py"]:
         assert path in archive.namelist()
     for path in (root / "configs").glob("*.yaml"):
         assert archive.read("pyjepa/configs/" + path.name) == path.read_bytes()

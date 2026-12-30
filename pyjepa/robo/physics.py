@@ -87,6 +87,28 @@ class Robot:
         self.renderer.update_scene(self.data, camera=self.camera)
         return self.renderer.render().copy()
 
+    def views(self, cameras, *, width=None, height=None):
+        """Capture synchronized HWC RGB images at the current simulation time.
+
+        Map observation keys to MuJoCo camera names or IDs. This is a snapshot
+        API for independent observations. Use render() in single-camera loops.
+        """
+        if not cameras:
+            raise ValueError("Select at least one camera")
+        width = self.size if width is None else width
+        height = self.size if height is None else height
+        if min(width, height) < 1:
+            raise ValueError("Expected positive camera dimensions")
+        frames = {}
+        renderer = self.mj.Renderer(self.model, height=height, width=width)
+        try:
+            for key, camera in cameras.items():
+                renderer.update_scene(self.data, camera=camera)
+                frames[key] = renderer.render().copy()
+        finally:
+            renderer.close()
+        return frames
+
     def close(self):
         if self.renderer is not None:
             self.renderer.close()

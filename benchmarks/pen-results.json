@@ -1,0 +1,238 @@
+{
+  "task": "PyJEPA rotating parallel jaws",
+  "mujoco": "4.2.0",
+  "numpy": "2.6.0",
+  "seed": 73,
+  "test_seed": 74,
+  "selected": {
+    "force": 0.45,
+    "speed": 18.0,
+    "ramp": 0.25
+  },
+  "results": [
+    {
+      "phase": "calibration",
+      "radius": 0.008,
+      "policy": {
+        "force": 0.2,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 128,
+      "successes": 0,
+      "retained": 0,
+      "unstable": 0,
+      "median_retained_turns": null
+    },
+    {
+      "phase": "calibration",
+      "radius": 0.008,
+      "policy": {
+        "force": 0.3,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 128,
+      "successes": 33,
+      "retained": 33,
+      "unstable": 0,
+      "median_retained_turns": 3.6619942276088313
+    },
+    {
+      "phase": "calibration",
+      "radius": 0.008,
+      "policy": {
+        "force": 0.35,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 128,
+      "successes": 118,
+      "retained": 118,
+      "unstable": 0,
+      "median_retained_turns": 3.666054625798198
+    },
+    {
+      "phase": "calibration",
+      "radius": 0.008,
+      "policy": {
+        "force": 0.4,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 128,
+      "successes": 127,
+      "retained": 127,
+      "unstable": 0,
+      "median_retained_turns": 3.6662434735457534
+    },
+    {
+      "phase": "calibration",
+      "radius": 0.008,
+      "policy": {
+        "force": 0.45,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 128,
+      "successes": 128,
+      "retained": 128,
+      "unstable": 0,
+      "median_retained_turns": 3.6662615308448085
+    },
+    {
+      "phase": "calibration",
+      "radius": 0.008,
+      "policy": {
+        "force": 0.5,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 128,
+      "successes": 128,
+      "retained": 128,
+      "unstable": 0,
+      "median_retained_turns": 3.666283468474437
+    },
+    {
+      "phase": "calibration",
+      "radius": 0.008,
+      "policy": {
+        "force": 0.6,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 128,
+      "successes": 128,
+      "retained": 128,
+      "unstable": 0,
+      "median_retained_turns": 3.6662702787821626
+    },
+    {
+      "phase": "calibration",
+      "radius": 0.008,
+      "policy": {
+        "force": 0.8,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 128,
+      "successes": 128,
+      "retained": 128,
+      "unstable": 0,
+      "median_retained_turns": 3.6662638025614838
+    },
+    {
+      "phase": "test",
+      "radius": 0.008,
+      "policy": {
+        "force": 0.3,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 1024,
+      "successes": 273,
+      "retained": 273,
+      "unstable": 0,
+      "median_retained_turns": 3.661633013646728
+    },
+    {
+      "phase": "test",
+      "radius": 0.008,
+      "policy": {
+        "force": 0.45,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 1024,
+      "successes": 1024,
+      "retained": 1024,
+      "unstable": 0,
+      "median_retained_turns": 3.6664042035123883
+    },
+    {
+      "phase": "test",
+      "radius": 0.008,
+      "policy": {
+        "force": 1.0,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 1024,
+      "successes": 1024,
+      "retained": 1024,
+      "unstable": 0,
+      "median_retained_turns": 3.666366655528557
+    },
+    {
+      "phase": "test",
+      "radius": 0.008,
+      "policy": {
+        "force": 1.0,
+        "speed": 0.0,
+        "ramp": 0.25
+      },
+      "trials": 1024,
+      "successes": 0,
+      "retained": 1024,
+      "unstable": 0,
+      "median_retained_turns": -1.063362922346621e-09
+    },
+    {
+      "phase": "test",
+      "radius": 0.0088,
+      "policy": {
+        "force": 0.3,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 1024,
+      "successes": 909,
+      "retained": 909,
+      "unstable": 0,
+      "median_retained_turns": 3.6662152166126676
+    },
+    {
+      "phase": "test",
+      "radius": 0.0088,
+      "policy": {
+        "force": 0.45,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 1024,
+      "successes": 1024,
+      "retained": 1024,
+      "unstable": 0,
+      "median_retained_turns": 3.666280302260354
+    },
+    {
+      "phase": "test",
+      "radius": 0.0088,
+      "policy": {
+        "force": 1.0,
+        "speed": 18.0,
+        "ramp": 0.25
+      },
+      "trials": 1024,
+      "successes": 1024,
+      "retained": 1024,
+      "unstable": 0,
+      "median_retained_turns": 3.666245982187217
+    },
+    {
+      "phase": "test",
+      "radius": 0.0088,
+      "policy": {
+        "force": 1.0,
+        "speed": 0.0,
+        "ramp": 0.25
+      },
+      "trials": 1024,
+      "successes": 0,
+      "retained": 1024,
+      "unstable": 0,
+      "median_retained_turns": 6.491476667726086e-12
+    }
+  ]
+}

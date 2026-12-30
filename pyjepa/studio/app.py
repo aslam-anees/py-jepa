@@ -1807,9 +1807,9 @@ def inspect():
     st.session_state["_seen"] = True
     left, right = st.columns([2, 1], gap="small")
     with right, card("source", "Image"):
-        file = st.file_uploader(
-            "Use your own image", type=["png", "jpg", "jpeg", "webp"], key="insp_file", max_upload_size=20
-        )
+        from pyjepa.studio.media import image_input
+
+        file = image_input("Use your own image", "insp_file", limit=20)
         index = st.slider("Or a sample", 0, len(images) - 1, 3, key="insp_index", disabled=file is not None)
         if file:
             from PIL import Image
@@ -2091,9 +2091,13 @@ def simulator():
     title("Simulator", "Solid is what happens. The dashed ghost is what the model expected.")
     source = st.selectbox(
         "Source",
-        ["Built-in and Gymnasium", "MuJoCo arm", "MuJoCo gripper", "Newton URDF", "MATLAB function (experimental)"],
+        ["Built-in and Gymnasium", "MuJoCo arm", "MuJoCo gripper", "MuJoCo pen", "Newton URDF", "MATLAB function (experimental)"],
         key="sim_source",
     )
+    if source == "MuJoCo pen":
+        from pyjepa.robo.studio import pen_lab
+
+        return pen_lab(chart, download)
     if source == "MuJoCo gripper":
         from pyjepa.robo.studio import grasp_lab
 
@@ -2704,6 +2708,13 @@ def spotlight():
         go(page)
 
 
+def inputs():
+    from pyjepa.studio.media import inputs as show
+
+    title("Inputs", "Capture a frame or a sound and inspect it before export.")
+    show(chart, download)
+
+
 def policy():
     from pyjepa.studio.labs import policy_lab
     title("VLA · Policy lab", "Learn actions from camera images and instructions.")
@@ -2735,7 +2746,7 @@ def main():
         f, title=name or f.__name__.capitalize(), icon=f":material/{icon}:", url_path=f.__name__, **o
     )  # noqa: E731
     groups = {
-        "Studio": [page(overview, "space_dashboard", default=True)],
+        "Studio": [page(overview, "space_dashboard", default=True), page(inputs, "perm_media")],
         "JEPA · Train": [
             page(training, "show_chart"),
             page(compare, "stacked_line_chart"),

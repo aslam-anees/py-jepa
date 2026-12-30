@@ -92,3 +92,81 @@ def grasp_lab(chart, download):
             xlabel="Time (s)",
         )
     download("Trace", "grasp", trace, "grasp")
+
+
+def pen_lab(chart, download):
+    import json
+
+    import streamlit as st
+
+    from .pen import SpinPolicy, dex5s_summary, render_pen, spin_trials
+
+    mode = st.radio("Task", ["Parallel jaws", "Unitree Dex5s report"], horizontal=True)
+    if mode == "Unitree Dex5s report":
+        file = st.file_uploader("JSON from Unitree evaluate.py", type="json")
+        if file is None:
+            return
+        try:
+            report = json.loads(file.getvalue())
+            stats = dex5s_summary(report)
+        except (ValueError, RecursionError) as exc:
+            st.error(str(exc))
+            return
+        a, b, c = st.columns(3)
+        a.metric("Mean across clips", f"{stats['mean_success_rate']:.1%}")
+        b.metric("Pooled stable trials", f"{stats['pooled_success_rate']:.1%}")
+        c.metric("Unstable trials excluded", stats["unstable"])
+        st.json(report.get("config", {}))
+        st.dataframe(report["clips"])
+        return
+    st.caption(
+        "Lift a loose pen and spin it three turns in two seconds. Both thicknesses start at the same sampled poses."
+    )
+    with st.form("pen_controls"):
+        a, b, c = st.columns(3)
+        force = a.slider("Force per jaw (N)", 0.0, 5.0, 0.45, 0.05)
+        speed = b.slider("Wrist speed (rad/s)", 0.0, 40.0, 18.0)
+        ramp = c.slider("Spin ramp (s)", 0.02, 1.0, 0.25, 0.01)
+        n = a.selectbox("Trials per radius", [8, 32, 128], index=1)
+        seed = b.number_input("Pose seed", 0, 99999, 74)
+        if st.form_submit_button("Compare grips"):
+            policy = SpinPolicy(force, speed, ramp)
+            try:
+                runs = {
+                    r: spin_trials(policy, trials=n, radius=r, seed=seed, trace=True) for r in (0.008, 0.0088)
+                }
+            except ImportError:
+                st.info("Install pyjepa[robo] to run the simulation.")
+                return
+            st.session_state.pen_runs = (policy, seed, runs)
+    if "pen_runs" not in st.session_state:
+        return
+    policy, seed, runs = st.session_state.pen_runs
+    st.caption(
+        f"Last run · {policy.force:g} N · {policy.speed:g} rad/s · {policy.ramp:g} s ramp · seed {seed}"
+    )
+    step = st.slider("Replay first pose · milliseconds", 2, 2000, 2000, 2) // 2 - 1
+    for col, (radius, row) in zip(st.columns(2), runs.items()):
+        with col:
+            st.metric(
+                f"{radius * 1000:g} mm radius", f"{row['success'].sum()} / {len(row['success'])} successful"
+            )
+            st.caption(f"{row['retained'].sum()} retained · {(~row['stable']).sum()} unstable")
+            try:
+                st.image(render_pen(row["qpos"][step], radius=radius))
+            except RuntimeError as exc:
+                st.warning(f"Rendering unavailable · {exc}")
+            download(
+                "Trace",
+                f"pen-{radius}",
+                dict(row, radius=radius, seed=seed, force=policy.force, speed=policy.speed, ramp=policy.ramp),
+                f"pen_{radius}",
+            )
+    chart(
+        "pen_turns",
+        [
+            (f"{r * 1000:g} mm · turns", v["time"][::5].tolist(), v["rotation"][::5].tolist())
+            for r, v in runs.items()
+        ],
+        xlabel="Time (s)",
+    )

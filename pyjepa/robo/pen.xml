@@ -1,0 +1,35 @@
+<mujoco model="rotating parallel jaw pen lift">
+  <option timestep=".002" cone="elliptic" iterations="40" impratio="5"/>
+  <default>
+    <geom friction=".8 .001 .0001" solref=".008 1"/>
+  </default>
+  <worldbody>
+    <light pos="0 -.25 .5" dir="0 .5 -1" diffuse=".9 .9 .9" ambient=".3 .3 .3"/>
+    <camera name="oblique" pos=".25 -.31 .32" xyaxes=".78 .63 0 -.34 .42 .84"/>
+    <geom type="plane" size=".3 .3 .01" rgba=".2 .25 .3 1"/>
+    <body name="pen" pos="0 0 .008" quat="1 -1 0 0">
+      <freejoint/>
+      <geom name="barrel" type="capsule" size=".008 .075" mass=".02" rgba=".98 .52 .1 1"/>
+      <site pos="0 0 .075" size=".009" rgba=".9 .14 .05 1"/>
+    </body>
+    <body name="wrist" pos="0 0 .012" gravcomp="1">
+      <joint name="lift" type="slide" axis="0 0 1" damping="1"/>
+      <joint name="spin" type="hinge" axis="0 0 1" damping=".001"/>
+      <geom type="box" size=".03 .01 .005" pos="0 0 .037" mass=".12"/>
+      <body pos="-.020 0 0" gravcomp="1">
+        <joint name="left" type="slide" axis="1 0 0" range="0 .014" damping="2"/>
+        <geom type="box" size=".005 .014 .021" pos="0 0 .011" mass=".03" rgba=".1 .6 .9 1"/>
+      </body>
+      <body pos=".020 0 0" gravcomp="1">
+        <joint name="right" type="slide" axis="-1 0 0" range="0 .014" damping="2"/>
+        <geom type="box" size=".005 .014 .021" pos="0 0 .011" mass=".03" rgba=".1 .6 .9 1"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position joint="lift" kp="800" kv="24" ctrlrange="0 .12"/>
+    <velocity joint="spin" kv=".03" ctrlrange="0 40"/>
+    <motor joint="left" ctrlrange="0 5"/>
+    <motor joint="right" ctrlrange="0 5"/>
+  </actuator>
+</mujoco>

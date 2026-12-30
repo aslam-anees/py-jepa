@@ -38,16 +38,17 @@ def train(*, seed=7, epochs=16):
     return policy.eval(), history
 
 
-def rollout(policy, instruction, *, start=(-0.65, 0.1), steps=45):
+def rollout(policy, instruction, *, start=(-0.65, 0.1), steps=45, toward=None, strength=0.0):
     """Run a new closed-loop trial. Actions are clipped to the simulated limits."""
     world = Rooms()
     goal = GOALS[COMMANDS.index(instruction)]
     s = np.array([[*start, 0.0, 0.0]])
     states, actions, images = [s[0]], [], []
+    options = {"toward": toward, "strength": strength} if toward is not None or strength else {}
     for _ in range(steps):
         frame = world.render(s, 32)[0].transpose(1, 2, 0)
         images.append(frame)
-        action = np.clip(policy.predict(frame, instruction), -1, 1)
+        action = np.clip(policy.predict(frame, instruction, **options), -1, 1)
         s = world.step(s, action[None])
         actions.append(action)
         states.append(s[0])

@@ -86,6 +86,8 @@ def test_workspaces():
             assert ui.metric[2].value == "Yes"
             ui.radio[0].set_value("Move to the lower shelf").run()
             assert not ui.exception and ui.metric[2].value == "Yes"
+            next(s for s in ui.slider if s.label.startswith("Blend language")).set_value(1.).run()
+            assert not ui.exception and ui.metric[2].value == "No"
         if page == "controls" and ui.metric:
             assert float(ui.metric[1].value) < float(ui.metric[0].value)
         if page == "recordings":

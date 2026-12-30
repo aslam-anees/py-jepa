@@ -71,7 +71,7 @@ jobs:
       - if: matrix.extra == 'robo'
         run: |
           python -m pip install pytest
-          xvfb-run -a python -m pytest -q tests/test_robo.py
+          xvfb-run -a python -m pytest -q tests/test_robo.py tests/test_graph.py tests/test_pen.py
       - if: matrix.extra == 'nvidia'
         run: |
           python -m pip install pytest

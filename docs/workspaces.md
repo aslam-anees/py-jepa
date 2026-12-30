@@ -79,3 +79,33 @@ action = asyncio.run(remote_action("ws://127.0.0.1:8000", {"front": frame},
 ```
 
 Each request starts an independent episode. Camera keys, required state, normalization, action units and instruction format depend on the server. The integration test runs a real vla-eval server with the local trained policy. For larger experiments see [OpenVLA](https://github.com/openvla/openvla) and [LeRobot FineART-VLA](https://huggingface.co/docs/lerobot/en/fineart_vla). These require their own compatible serving configuration, model access and hardware. [VLAStudio](https://pypi.org/project/vlastudio/) is an independent environment manager. PyJEPA does not install its pinned dependencies or assume its policies speak the vla-eval protocol.
+
+## Compare two instructions from the same pose
+
+After training the local policy, move **Blend language features**. At zero the original instruction controls the agent. At one the other instruction controls it. Intermediate values linearly interpolate the learned scale and bias before the action head. Both trajectories use the same starting pose and measure distance to the original goal. The weights stay fixed. This small experiment takes inspiration from [Latent Space Programming](https://latent-space-programming.github.io/). It only affects the built-in two-command policy.
+
+## Capture, simulate and replay
+
+**Studio → Inputs** opens with file uploads. Camera and microphone capture require an explicit selection and browser permission on localhost or HTTPS. Browser captures go to the machine running Studio. Inspect RGB pixels or a PCM waveform and export the data. External policy requests have a separate send button.
+
+**Policy lab → Prepare ROS 2 bag** exports a replayable archive with the simulation clock. Extract the archive before reading it. You can also record directly from Python.
+
+```python
+from pyjepa.robo import record_rollout
+from pyjepa.sim.worlds import Rooms
+from pyjepa.vla.reach import COMMANDS, rollout, train
+
+policy, _ = train()
+trace = rollout(policy, COMMANDS[0])
+record_rollout("shelf_bag", trace["pixels"], trace["action"], dt=Rooms.dt)
+```
+
+Use a new directory for each bag. Each command applies from its associated image to the next image. The terminal image has a zero command. The underlying `pyjepa.robo.Graph` provides in-process nodes, namespaces, typed Jazzy topics, bounded subscriber queues, timers and SQLite recording through rosbags. Call `graph.advance(seconds)` to drive simulated time. Network discovery, DDS and distributed QoS remain ROS responsibilities.
+
+For contact physics see [Pen lift and spin](pen.md). To render synchronized simulated cameras, run `python examples/aloha_views.py /path/to/mujoco_menagerie/aloha/scene.xml` with the [Menagerie ALOHA assets](https://github.com/google-deepmind/mujoco_menagerie/tree/0b8773ab17a2472e819ac366cd9f73d4df352435/aloha). The NPZ stores three views and 16 named joint positions. FineART requires a calibrated conversion to its 14-value observation convention.
+
+## Loopback policy servers
+
+Run `python -m pyjepa.vla.serve reach` with the VLA extra. Start Studio in another terminal with `PYJEPA_VLA_URL=ws://127.0.0.1:8000 pyjepa studio`. Use a simulated RGB frame and one of the two shelf commands.
+
+The experimental pretrained adapters have separate runtime dependencies. Use a dedicated environment per checkpoint with `.[vla,openvla]` or `.[vla,fineart]`. Review all local checkpoint code before using `python -m pyjepa.vla.serve openvla --path /path/to/snapshot --trust-code` or the equivalent `fineart` command. OpenVLA defaults to bridge_orig normalization. FineART requires synchronized high and wrist views, state and access to its tokenizer. The optional tests in `tests/test_pretrained_vla.py` use PYJEPA_OPENVLA or PYJEPA_FINEART and PYJEPA_FINEART_SAMPLE. Full checkpoint inference is pending verification.

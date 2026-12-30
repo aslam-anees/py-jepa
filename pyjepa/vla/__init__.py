@@ -43,7 +43,7 @@ class CommandPolicy(nn.Module):
         )
         self.head = nn.Linear(64, action_dim)
 
-    def forward(self, images, commands):
+    def forward(self, images, commands, *, toward=None, strength=0.0):
         if (
             images.ndim != 4
             or images.shape[1] != 3
@@ -57,16 +57,27 @@ class CommandPolicy(nn.Module):
             raise ValueError("Expected uint8 or float RGB in [0,1]")
         indices = [self.instructions.index(c) for c in commands]
         features = self.vision(self.pool(images.to(dtype=self.head.weight.dtype)) - self.center)
-        scale, bias = self.language(self.tokens[indices]).chunk(2, dim=-1)
+        if not 0 <= strength <= 1 or (strength and toward is None):
+            raise ValueError("Supply a target instruction and strength in [0, 1]")
+        conditioning = self.language(self.tokens[indices])
+        if toward is not None:
+            target = self.instructions.index(toward)
+            conditioning = torch.lerp(conditioning, self.language(self.tokens[[target]]), strength)
+        scale, bias = conditioning.chunk(2, dim=-1)
         return self.head(features * (1 + scale) + bias)
 
     @torch.inference_mode()
-    def predict(self, image, instruction):
+    def predict(self, image, instruction, *, toward=None, strength=0.0):
         """Single HWC RGB image to a vector. No hardware commands are sent."""
         x = torch.as_tensor(np.asarray(image).copy(), device=self.head.weight.device)
         if x.ndim != 3:
             raise ValueError("Expected one HWC image")
-        return self(x.permute(2, 0, 1)[None], [instruction])[0].float().cpu().numpy()
+        return (
+            self(x.permute(2, 0, 1)[None], [instruction], toward=toward, strength=strength)[0]
+            .float()
+            .cpu()
+            .numpy()
+        )
 
 
 async def remote_action(url, images, instruction, *, state=None, timeout=30.0):

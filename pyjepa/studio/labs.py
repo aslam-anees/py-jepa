@@ -35,7 +35,16 @@ def policy_lab(chart, download):
     st.caption(f"Trained for {len(loss)} epochs · Seed {seed}")
     command = st.radio("Instruction", COMMANDS, horizontal=True)
     y = st.slider("Starting height (m)", -0.8, 0.8, 0.1, 0.05)
+    other = next(c for c in COMMANDS if c != command)
+    strength = st.slider(f"Blend language features toward “{other}”", 0., 1., 0., .05)
     trace = rollout(policy, command, start=(-0.65, y))
+    curves = []
+    if strength:
+        st.caption("Both runs start from the same image. Error uses the original instruction’s goal.")
+        original = trace["distance"]
+        curves.append(("Original (m)", list(range(len(original))), original.tolist()))
+        trace = rollout(policy, command, start=(-0.65, y), toward=other, strength=strength)
+        trace.update(original_distance=original, strength=strength, toward_index=COMMANDS.index(other))
     error = trace["distance"]
     a, b, c = st.columns(3)
     a.metric("Final error", f"{100 * error[-1]:.2f} cm")
@@ -47,13 +56,33 @@ def policy_lab(chart, download):
         st.image(trace["pixels"][step], width=224, caption=f"Camera · step {step}")
         st.caption(f"Target XY (m) {trace['goal'].tolist()}")
     with right:
-        chart("vla_error", [("Distance (m)", list(range(len(error))), error.tolist())], xlabel="Step")
+        chart("vla_error", curves + [("Distance (m)", list(range(len(error))), error.tolist())], xlabel="Step")
         chart(
             "vla_action",
             [(name, list(range(len(v))), v.tolist()) for name, v in zip(("X", "Y"), trace["action"].T)],
             xlabel="Step",
         )
     download("Rollout", "policy", trace, "vla_rollout")
+    from importlib.util import find_spec
+
+    if find_spec("rosbags") is not None and st.checkbox("Prepare ROS 2 bag"):
+        import tempfile
+        import zipfile
+        from pathlib import Path
+
+        from pyjepa.robo import record_rollout
+        from pyjepa.sim.worlds import Rooms
+
+        archive = io.BytesIO()
+        with tempfile.TemporaryDirectory() as folder:
+            bag = Path(folder) / "simulation"
+            record_rollout(bag, trace["pixels"], trace["action"], dt=Rooms.dt)
+            with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+                for file in bag.iterdir():
+                    z.write(file, "simulation/" + file.name)
+        st.download_button("Download ROS 2 bag", archive.getvalue(), "simulation.zip", on_click="ignore")
+        st.caption("Replay /sim/camera/image_raw and /sim/cmd after extracting the archive.")
+
     out = io.BytesIO()
     torch.save({"instructions": COMMANDS, "action_dim": 2, "weights": policy.state_dict()}, out)
     st.download_button("Download policy weights", out.getvalue(), "command_policy.pt", on_click="ignore")
@@ -70,23 +99,51 @@ def _remote():
             "Set PYJEPA_VLA_URL to a trusted vla-eval WebSocket server before starting Studio. Install pyjepa[vla] on Python 3.11+."
         )
         return
-    st.caption("Send one image and instruction to the configured policy server. Actions are displayed only.")
-    with st.form("remote_policy"):
-        file = st.file_uploader("Camera image", type=["png", "jpg", "jpeg"], max_upload_size=10)
+    st.caption(
+        "Send selected images, instruction and state to the configured policy server. Actions are displayed only."
+    )
+    from pyjepa.studio.media import image_input
+
+    kind = st.selectbox("Server input", ["Single camera", "FineART-VLA · three cameras"])
+    if kind == "Single camera":
         camera = st.text_input("Camera key", "front")
+        files = {camera: image_input("Camera image", "external_vla")}
+    else:
+        st.caption(
+            "Use synchronized views from the same simulator step and the matching 14-value ALOHA state."
+        )
+        files = {}
+        for col, key in zip(st.columns(3), ("cam_high", "cam_left_wrist", "cam_right_wrist")):
+            with col:
+                files["observation.images." + key] = st.file_uploader(
+                    key, type=["png", "jpg", "jpeg"], key=key, max_upload_size=10
+                )
+    with st.form("remote_policy"):
         instruction = st.text_input("Instruction")
-        state = st.text_input("Optional robot state, comma separated")
+        state = st.text_input("Robot state, comma separated (required for FineART-VLA)")
         if st.form_submit_button("Send observation"):
-            if file is None or not instruction.strip() or not camera.strip():
-                st.warning("Select a frame, camera key and instruction.")
+            if not instruction.strip() or any(not k.strip() or f is None for k, f in files.items()):
+                st.warning("Provide the image inputs, camera keys and instruction.")
                 return
             try:
-                with Image.open(file) as im:
-                    if im.width * im.height > 8000000:
-                        raise ValueError("Use an image under 8 megapixels")
-                    frame = np.asarray(im.convert("RGB"))
+                frames = {}
+                for key, file in files.items():
+                    with Image.open(file) as im:
+                        if im.width * im.height > 8000000:
+                            st.warning("Use an image under 8 megapixels.")
+                            return
+                        frames[key] = np.asarray(im.convert("RGB"))
                 vector = [float(v) for v in state.split(",")] if state.strip() else None
-                result = asyncio.run(remote_action(url, {camera: frame}, instruction, state=vector))
+                if len(files) == 3 and (
+                    vector is None
+                    or len(vector) != 14
+                    or any(f.shape != (360, 640, 3) for f in frames.values())
+                ):
+                    st.warning(
+                        "The base FineART-VLA model expects three 640 × 360 views and 14 state values."
+                    )
+                    return
+                result = asyncio.run(remote_action(url, frames, instruction, state=vector, timeout=120.0))
                 st.dataframe(np.atleast_2d(result))
             except Exception as exc:  # noqa: BLE001 - isolate optional server and file errors in Studio
                 st.error(

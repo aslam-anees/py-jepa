@@ -26,6 +26,8 @@ From a `robo-0.7` checkout, run `python -m pip install -e ".[robo,matlab,vla]"` 
 | **VLA** | Train a small vision-language-action policy in simulation or query an external vla-eval server. |
 | **Robotics** | Simulate a MuJoCo arm and gripper, record ROS clips, plan paths and compare feedback controllers. |
 
+**Try a physics experiment** · Open **Robotics → Simulator → MuJoCo pen**. Change grip force and replay the same poses with two pen thicknesses. View [the experiment and results](docs/pen.md) or inspect a Unitree Dex5s evaluation JSON. In **VLA → Policy lab**, blend two learned instructions and compare trajectories. **Studio → Inputs** supports optional camera snapshots and microphone recordings.
+
 [Try the three workspaces](docs/workspaces.md) · [Train on simulated and recorded clips](docs/robo.md)
 
 ## Train from a tensor
