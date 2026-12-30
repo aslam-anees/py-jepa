@@ -70,10 +70,13 @@ def grasp_lab(chart, download):
         force = a.slider("Force per jaw (N)", 0.0, 10.0, 3.0, 0.1)
         friction = b.slider("Sliding friction", 0.01, 2.0, 0.8, 0.01)
         mass = c.slider("Block mass (g)", 10, 1000, 100, 10)
+        retries = st.slider(
+            "Maximum retries", 0, 5, 0, help="After a missed lift, reopen and add 1 N per jaw up to 10 N."
+        )
         if not st.form_submit_button("Test grip"):
             return
     try:
-        trace = grasp(force, friction=friction, mass=mass / 1000, render=True)
+        trace = grasp(force, friction=friction, mass=mass / 1000, render=True, retries=retries)
     except ImportError as exc:
         st.info(str(exc))
         return
@@ -90,6 +93,15 @@ def grasp_lab(chart, download):
                 ("Slip (cm)", time, (trace["slip"] * 100).tolist()),
             ],
             xlabel="Time (s)",
+        )
+    if retries:
+        count = int(trace["attempt"][-1])
+        st.caption(
+            f"{count} lift attempts · final grip {trace['force'][-1]:g} N per jaw · negative force opens the jaws"
+        )
+        chart("grip_force", [("Jaw force (N)", time, trace["force"].tolist())], xlabel="Time (s)")
+        chart(
+            "grip_opening", [("Jaw opening (cm)", time, (100 * trace["opening"]).tolist())], xlabel="Time (s)"
         )
     download("Trace", "grasp", trace, "grasp")
 

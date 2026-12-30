@@ -7,8 +7,14 @@ import numpy as np
 from .physics import Robot
 
 
-def grasp(force=3.0, *, friction=0.8, mass=0.1, render=False):
-    """Measure lift and slip under constant inward force per jaw in newtons."""
+def grasp(force=3.0, *, friction=0.8, mass=0.1, render=False, retries=0):
+    """Lift a block and optionally retry failed lifts in the same scene.
+
+    Each retry opens the pads, returns to table height and increases the
+    inward force by 1 N per jaw, up to 10 N. Attempt zero marks recovery.
+    """
+    if type(retries) is not int or not 0 <= retries <= 5:
+        raise ValueError("Use an integer retry count from 0 to 5")
     if not 0 <= force <= 10 or not 0.01 <= mass <= 1 or not 0.01 <= friction <= 2:
         raise ValueError("Use 0–10 N per jaw, 0.01–1 kg and friction 0.01–2")
     env = Robot(Path(__file__).with_name("gripper.xml"), size=256, camera="front", substeps=5)
@@ -21,15 +27,39 @@ def grasp(force=3.0, *, friction=0.8, mass=0.1, render=False):
         body.mass[0] = mass
         env.mj.mj_setConst(m, env.data)
         env.reset()
-        time = np.arange(1, 301) * env.dt
+        if retries:
+            # Allow outward force during recovery on this model instance only.
+            m.actuator_ctrlrange[1:, 0] = -1
+            env.bounds[1:, 0] = -1
         records = []
-        for t in time:
-            height = 0.15 * np.clip((t - 0.4) / 0.7, 0.0, 1.0)
-            grip = force * min(1.0, t / 0.2)
+
+        def step(height, grip, attempt):
             env.step([height, grip, grip])
             d = env.data
-            records.append([d.body("block").xpos[2], d.body("lift").xpos[2], d.ncon])
-        z, lift, contacts = np.array(records).T
+            records.append(
+                [
+                    d.body("block").xpos[2],
+                    d.body("lift").xpos[2],
+                    d.ncon,
+                    grip,
+                    attempt,
+                    d.joint("left").qpos[0] + d.joint("right").qpos[0],
+                ]
+            )
+
+        for attempt in range(1, retries + 2):
+            if attempt > 1:
+                for t in np.arange(1, 201) * env.dt:
+                    height = 0.15 * np.clip(1 - (t - 0.2) / 0.7, 0.0, 1.0)
+                    step(height, -1.0 if t <= 0.2 else 0.0, 0)
+            for t in np.arange(1, 301) * env.dt:
+                height = 0.15 * np.clip((t - 0.4) / 0.7, 0.0, 1.0)
+                step(height, force * min(1.0, t / 0.2), attempt)
+            if records[-1][0] > 0.125 or force >= 10:
+                break
+            force = min(force + 1, 10)
+        z, lift, contacts, grip, attempts, closure = np.array(records).T
+        time = np.arange(1, len(records) + 1) * env.dt
         result = {
             "time": time,
             "height": z,
@@ -37,6 +67,8 @@ def grasp(force=3.0, *, friction=0.8, mass=0.1, render=False):
             "contacts": contacts.astype(int),
             "lifted": bool(z[-1] > 0.125),
         }
+        if retries:
+            result.update(attempt=attempts.astype(int), force=grip, opening=0.094 - closure)
         if render:
             result["image"] = env.render()
         return result

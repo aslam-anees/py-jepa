@@ -179,3 +179,25 @@ def test_gripper_lab():
     next(b for b in ui.button if b.label == "Test grip").click().run()
     assert not ui.exception
     assert float(ui.metric[0].value.split()[0]) > 10
+    next(s for s in ui.slider if s.label == "Maximum retries").set_value(2)
+    next(s for s in ui.slider if s.label == "Force per jaw (N)").set_value(0.2)
+    next(b for b in ui.button if b.label == "Test grip").click().run()
+    assert not ui.exception and float(ui.metric[0].value.split()[0]) > 10
+
+
+def test_retry_failed_grasp():
+    pytest.importorskip("mujoco")
+    first = robo.grasp(0.2)
+    recovered = robo.grasp(0.2, retries=2)
+    assert not first["lifted"] and recovered["lifted"]
+    assert recovered["attempt"][-1] == 2
+    np.testing.assert_allclose(recovered["height"][:300], first["height"])
+    recovery = recovered["attempt"] == 0
+    assert recovered["opening"][recovery].max() > 0.09
+    assert recovered["force"][recovery].min() < 0
+    assert recovered["force"][-1] == pytest.approx(1.2)
+    assert robo.grasp(2, retries=2)["attempt"][-1] == 1
+    heavy = robo.grasp(0.2, mass=0.9, retries=2)
+    assert not heavy["lifted"] and heavy["attempt"][-1] == 3
+    with pytest.raises(ValueError):
+        robo.grasp(retries=-1)

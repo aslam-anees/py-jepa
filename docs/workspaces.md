@@ -109,3 +109,16 @@ For contact physics see [Pen lift and spin](pen.md). To render synchronized simu
 Run `python -m pyjepa.vla.serve reach` with the VLA extra. Start Studio in another terminal with `PYJEPA_VLA_URL=ws://127.0.0.1:8000 pyjepa studio`. Use a simulated RGB frame and one of the two shelf commands.
 
 The experimental pretrained adapters have separate runtime dependencies. Use a dedicated environment per checkpoint with `.[vla,openvla]` or `.[vla,fineart]`. Review all local checkpoint code before using `python -m pyjepa.vla.serve openvla --path /path/to/snapshot --trust-code` or the equivalent `fineart` command. OpenVLA defaults to bridge_orig normalization. FineART requires synchronized high and wrist views, state and access to its tokenizer. The optional tests in `tests/test_pretrained_vla.py` use PYJEPA_OPENVLA or PYJEPA_FINEART and PYJEPA_FINEART_SAMPLE. Full checkpoint inference is pending verification.
+
+## Recover a missed grasp
+
+Open **Robotics → Simulator → MuJoCo gripper**. Try 0.2 N per jaw with the default 100 g block and friction 0.8. Set **Maximum retries** to 2 and press **Test grip**. Compare the first and second lifts against the force and jaw opening plots.
+
+```python
+from pyjepa.robo import grasp
+
+trace = grasp(0.2, retries=2)
+print(trace["lifted"], trace["attempt"][-1], trace["force"][-1])
+```
+
+Inspired by the [INTACT-Zero re-grasp demonstration](https://roboparty.github.io/INTACT-Zero/), this simulation uses a rule-based controller with direct access to block height. Each lift lasts 1.5 seconds. If the block finishes at or below 10 cm above its starting height, the controller opens the jaws and returns to table height in the same scene. It adds 1 N per jaw on each retry and stops at success, the retry limit or 10 N. The default is a single attempt. Enabling retries adds per-step attempt numbers (zero during recovery), signed force per jaw in newtons and opening in metres to the trace.
