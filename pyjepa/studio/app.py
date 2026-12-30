@@ -2541,6 +2541,9 @@ def export(model, what, size):
 
 TOOLS = [
     ("pyjepa", "pyjepa", "Models and training", "pip install pyjepa", ""),
+    ("ROS recordings", "rosbags", "Open bags without a local ROS installation", 'pip install "pyjepa[robo]"', "Use Robotics → Recordings on Python 3.10+."),
+    ("rosbridge", "websockets", "Live ROS camera and joint stream", 'pip install "pyjepa[robo]"', "Client library only. The robot runs rosbridge."),
+    ("VLA evaluation", "vla_eval", "Connect to an external policy", 'pip install "pyjepa[vla]"', "Set PYJEPA_VLA_URL to your trusted server."),
     (
         "gymnasium",
         "gymnasium",
@@ -2552,8 +2555,8 @@ TOOLS = [
         "MuJoCo",
         "mujoco",
         "Accurate robot physics on the CPU",
-        'pip install "gymnasium[mujoco]"',
-        "Use it through Gymnasium, for example Hopper-v5.",
+        'pip install "pyjepa[robo]"',
+        "Try the arm and gripper in Simulator, or install gymnasium[mujoco] for Gym tasks.",
     ),
     (
         "MATLAB files",
@@ -2701,6 +2704,24 @@ def spotlight():
         go(page)
 
 
+def policy():
+    from pyjepa.studio.labs import policy_lab
+    title("VLA · Policy lab", "Learn actions from camera images and instructions.")
+    policy_lab(chart,download)
+
+
+def recordings():
+    from pyjepa.studio.labs import recordings as show
+    title("Robotics · Recordings", "Align camera frames, actions and joint positions.")
+    show(chart,download)
+
+
+def controls():
+    from pyjepa.studio.labs import control_lab
+    title("Robotics · Control design", "Simulate state-space models with SciPy, including numeric MATLAB exports.")
+    control_lab(chart,download)
+
+
 def main():
     global PAGES
     st.set_page_config("pyjepa studio", ":material/blur_on:", layout="wide", initial_sidebar_state="auto")
@@ -2715,13 +2736,15 @@ def main():
     )  # noqa: E731
     groups = {
         "Studio": [page(overview, "space_dashboard", default=True)],
-        "Train": [
+        "JEPA · Train": [
             page(training, "show_chart"),
             page(compare, "stacked_line_chart"),
             page(health, "ecg_heart"),
         ],
-        "Understand": [page(inspect, "center_focus_strong"), page(models, "deployed_code")],
-        "Simulate": [page(simulator, "view_in_ar"), page(planner, "route")],
+        "JEPA · Inspect": [page(inspect, "center_focus_strong"), page(models, "deployed_code")],
+        "VLA · Vision-language-action": [page(policy, "smart_toy", "Policy lab")],
+        "Robotics": [page(simulator, "view_in_ar"), page(planner, "route"),
+                     page(recordings, "sensors"), page(controls, "tune", "Control design")],
         "System": [page(connect, "cable")],
     }
     PAGES = {p.title.lower(): p for g in groups.values() for p in g}

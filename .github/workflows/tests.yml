@@ -1,5 +1,8 @@
 name: Package tests
 on: [push, pull_request]
+concurrency:
+  group: package-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 permissions:
   contents: read
 jobs:
@@ -38,6 +41,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {extra: vla, module: vla_eval}
           - {extra: robo, module: "mujoco, rosbags"}
           - {extra: sim, module: gymnasium}
           - {extra: matlab, module: scipy}
@@ -60,6 +64,10 @@ jobs:
         if: matrix.extra != 'vision' && matrix.extra != 'video'
       - run: python -m pip install ".[${{ matrix.extra }}]"
       - run: cd "$RUNNER_TEMP" && python -c 'import pyjepa, ${{ matrix.module }}'
+      - if: matrix.extra == 'vla'
+        run: |
+          python -m pip install pytest
+          python -m pytest -q tests/test_vla.py
       - if: matrix.extra == 'robo'
         run: |
           python -m pip install pytest
@@ -90,11 +98,20 @@ jobs:
       - shell: bash
         run: |
           apt-get update -qq
-          apt-get install -y python3-venv
+          apt-get install -y python3-venv ros-jazzy-rosbridge-server
           source /opt/ros/jazzy/setup.bash
           python3 -m venv --system-site-packages /tmp/robot
           source /tmp/robot/bin/activate
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install . pytest
+          python -m pip install . pytest "websockets>=14"
+          export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          export PYJEPA_TEST_BRIDGE=ws://127.0.0.1:19097
+          /opt/ros/jazzy/lib/rosbridge_server/rosbridge_websocket --ros-args -p address:=127.0.0.1 -p port:=19097 &
+          bridge_pid=$!
+          trap 'kill "$bridge_pid" || true' EXIT
+          for attempt in {1..30}; do
+            if (: >/dev/tcp/127.0.0.1/19097) 2>/dev/null; then break; fi
+            sleep 1
+          done
           python -c 'import rclpy, sensor_msgs'
           python -m pytest -q tests/test_ros_live.py

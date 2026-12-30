@@ -69,3 +69,24 @@ def test_start_and_stop(tmp_path, monkeypatch):
         time.sleep(0.25)
     assert state == "stopped", (run / "train.log").read_text()[-1000:]
     assert (run / "checkpoints/last.pt").exists()
+
+
+def test_workspaces():
+    source = APP.read_text(encoding="utf8").rsplit("main()", 1)[0]
+    for page, label in [
+        ("policy", "Train policy"),
+        ("controls", "Compare responses"),
+        ("recordings", "Capture clip"),
+    ]:
+        ui = st.AppTest.from_string(source + page + "()", default_timeout=60).run()
+        assert not ui.exception
+        next(b for b in ui.button if b.label == label).click().run()
+        assert not ui.exception
+        if page == "policy":
+            assert ui.metric[2].value == "Yes"
+            ui.radio[0].set_value("Move to the lower shelf").run()
+            assert not ui.exception and ui.metric[2].value == "Yes"
+        if page == "controls" and ui.metric:
+            assert float(ui.metric[1].value) < float(ui.metric[0].value)
+        if page == "recordings":
+            assert ui.warning

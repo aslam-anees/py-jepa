@@ -43,3 +43,26 @@ def test_matlab_onnx(tmp_path):
         np.testing.assert_allclose(
             evaluate(pred, states=z, actions=a), m.predict(z, m.action_encoder(a))[:, -1].numpy(), atol=1e-4
         )
+
+
+def test_control_exchange(tmp_path):
+    io = pytest.importorskip("scipy.io")
+    from pyjepa.robo import LinearPlant
+
+    path = tmp_path / "plant.mat"
+    io.savemat(path, {"A": [[0, 1], [0, 0]], "B": [[0], [1]], "C": [[1, 0]], "D": [[0.25]], "Ts": 0})
+    plant = LinearPlant.from_mat(path, dt=0.1)
+    controls = np.ones((10, 1))
+    trace = plant.simulate(controls)
+    np.testing.assert_allclose(trace["output"][:, 0], 0.5 * trace["time"] ** 2 + 0.25)
+    np.testing.assert_allclose(trace["final_state"], [0.5, 1.0])
+    k = plant.lqr(np.eye(2), np.eye(1))
+    assert np.abs(np.linalg.eigvals(plant.A - plant.B @ k)).max() < 1
+    x = plant.simulate(np.zeros((100, 1)), initial=[1.0, 0.0], gain=k)
+    assert np.linalg.norm(x["final_state"]) < 0.01
+    pj.io.save_mat(path, {"A": plant.A, "B": plant.B, "C": plant.C, "D": plant.D, "Ts": plant.dt})
+    np.testing.assert_allclose(LinearPlant.from_mat(path).simulate(controls)["state"], trace["state"])
+    with pytest.raises(ValueError):
+        LinearPlant.from_mat(path, dt=0.2)
+    with pytest.raises(ValueError):
+        plant.lqr(np.eye(2), [[-1.0]])

@@ -43,7 +43,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-robo = ["mujoco>=3.3,<5", "rosbags>=0.10.10,<0.12; python_version >= '3.10'"]
+vla = ["vla-eval>=0.11,<0.12; python_version >= '3.11'"]
+robo = ["websockets>=14", "mujoco>=3.3,<5", "rosbags>=0.10.10,<0.12; python_version >= '3.10'"]
 sim = ["gymnasium>=1.1","Pillow>=10"]
 matlab = ["scipy>=1.11"]
 nvidia = ["newton>=1.9,<2; python_version >= '3.11'", "warp-lang; python_version >= '3.11'"]
@@ -70,7 +71,7 @@ planning = [
     "scipy>=1.11",
 ]
 all = [
-    "pyjepa[vision,video,data,train,planning,serve,export,sim,matlab,nvidia,robo]",
+    "pyjepa[vision,video,data,train,planning,serve,export,sim,matlab,nvidia,robo,vla]",
 ]
 dev = [
     "pytest>=7.4",

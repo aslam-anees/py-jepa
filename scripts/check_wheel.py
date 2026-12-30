@@ -12,7 +12,7 @@ import torch  # noqa: F401 - measure import after torch
 start = time.perf_counter()
 import pyjepa
 
-assert not {"mujoco", "rosbags", "streamlit", "gymnasium", "warp", "matlab", "scipy", "newton"}.intersection(sys.modules)
+assert not {"pyjepa.vla", "vla_eval", "rclpy", "mujoco", "rosbags", "streamlit", "gymnasium", "warp", "matlab", "scipy", "newton"}.intersection(sys.modules)
 elapsed = time.perf_counter() - start
 root = Path(__file__).resolve().parents[1]
 wheel = Path(sys.argv[1])
@@ -31,7 +31,8 @@ for name in ("training", "planner", "simulator"):
     )
     assert (root / "docs" / "images" / f"studio-{name}.jpg").read_bytes().startswith(b"\xff\xd8")
 with zipfile.ZipFile(wheel) as archive:
-    assert "pyjepa/py.typed" in archive.namelist()
+    for path in ["pyjepa/py.typed", "pyjepa/robo/reacher.xml", "pyjepa/robo/gripper.xml", "pyjepa/vla/__init__.py"]:
+        assert path in archive.namelist()
     for path in (root / "configs").glob("*.yaml"):
         assert archive.read("pyjepa/configs/" + path.name) == path.read_bytes()
         assert pyjepa.load_config(Path("configs") / path.name)
