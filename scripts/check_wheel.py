@@ -12,7 +12,7 @@ import torch  # noqa: F401 - measure import after torch
 start = time.perf_counter()
 import pyjepa
 
-assert not {"streamlit", "gymnasium", "warp", "matlab", "scipy", "newton"}.intersection(sys.modules)
+assert not {"mujoco", "rosbags", "streamlit", "gymnasium", "warp", "matlab", "scipy", "newton"}.intersection(sys.modules)
 elapsed = time.perf_counter() - start
 root = Path(__file__).resolve().parents[1]
 wheel = Path(sys.argv[1])

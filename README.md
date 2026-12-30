@@ -14,6 +14,12 @@ pyjepa studio                   # local dashboard on Python 3.11+
 
 **Try the planner** · Open Studio, choose **Planner → Robot arm** and press Play. Watch the model compare candidate moves, then switch to **Act** to see the result. The built-in worlds run on CPU.
 
+## Robotics preview · 0.7 development branch
+
+From the `robo-0.7` checkout, install with `python -m pip install -e ".[robo]"`.
+Open **Studio → Simulator → MuJoCo arm** to tune a controller or [train on simulated and recorded clips](docs/robo.md).
+MuJoCo and the ROS bag reader are optional. They load only when used.
+
 ## Train from a tensor
 
 This small CPU example exercises training, inference and export. Replace the random input with normalized images for real training.

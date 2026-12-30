@@ -1,0 +1,63 @@
+# Robot experiments for PyJEPA 0.7 development
+
+Install from this branch with `python -m pip install -e ".[robo]"`. Python 3.11+ includes Studio. The ROS bag reader needs Python 3.10+. Newton remains a separate `[nvidia]` option. On headless Linux, use a working EGL setup or run under Xvfb for RGB rendering.
+
+## Try an experiment
+
+Run `pyjepa studio`, select **Simulator → MuJoCo arm** and click **Run reach**. Compare the final error with the velocity gain set to zero. Download the state, control and tip trace as NPZ or, with the MATLAB extra, MAT. The included planar arm has two links, torque limits and joint limits. All controls stay in simulation.
+
+## Train on RGB clips
+
+```python
+from pyjepa import JEPA, robo, sim
+
+env = sim.make(f"mujoco:{robo.REACHER}", size=32, camera="top")
+try:
+    clips = sim.collect(env, episodes=4, steps=20, seed=7)
+finally:
+    env.close()
+
+net = JEPA("lewm", encoder="vit_micro", img_size=32, patch_size=8, action_dim=2)
+net.fit(clips, epochs=1, batch_size=4, device="cpu", output_dir="runs/reacher")
+```
+
+Use a fresh output path each time. Each action advances the simulator by four physics steps by default. The last action in each clip is padding. States concatenate qpos and qvel. Reset uses the model default pose unless given `options={"qpos": values}`. The raw simulator has no task reward or termination condition. Collection and evaluation set the horizon.
+
+For trusted local files use `sim.make("mujoco:/path/to/scene.xml")`. Keep linked assets beside the model, including when using a local MuJoCo Menagerie checkout. Compatible MJB binaries also work. URDF files generally lack actuators. Use MJCF with actuators for control or the existing Newton URDF backend. Supply `bounds=[[low, high], ...]` for unlimited actuators before random collection. The code never downloads models or weights.
+
+## Compare a controller with random actions
+
+```python
+import numpy as np
+from pyjepa import robo, sim
+
+env = sim.make(f"mujoco:{robo.REACHER}")
+try:
+    result = env.ik("tip", [.4, .3, 0])
+    if not result.converged:
+        raise RuntimeError(result.error)
+    policy = robo.PID(env.dt, env.bounds, kp=5, kd=1)
+    goal = np.r_[result.qpos, 0., 0.]
+    print(sim.evaluate(env, policy, planner="policy", episodes=3,
+                       steps=150, goal=goal, artifacts="traces"))
+finally:
+    env.close()
+```
+
+Success uses the Euclidean distance to the full goal state, including velocities. Each policy and random trial starts at the same initial pose. The PID assumes one torque motor per scalar joint in joint order. IK uses damped least squares with scalar joint limits. A local solver can stall, especially at singularities. It does not check collisions. For spatial queries, `env.scan([.2, 1., 0.], [-np.pi/2], max_range=2.)` casts a horizontal ray in world coordinates. For an existing boolean obstacle grid use `robo.astar(grid, start, goal)` with (row, column) cells. Inflate obstacles for the robot footprint before planning.
+
+## Bring recordings
+
+```python
+from itertools import islice
+from torch.utils.data import default_collate
+from pyjepa import robo
+
+windows = robo.from_rosbag("recording", image="/rgb", action="/cmd",
+                           state="/joint_states", max_age=.1, window=7)
+clips = default_collate(list(islice(windows, 32)))
+```
+
+Use one episode per bag. Images must be raw rgb8 or bgr8. Commands are Float32MultiArray or Float64MultiArray. Optional JointState positions must retain joint order. At each image the reader holds the most recent command and joint sample by bag timestamp. Missing or stale samples and image gaps over max_age seconds interrupt windows. Use this only for held commands. Faster subframe control sequences require separate resampling. There is no live ROS node or hardware control.
+
+For already decoded LeRobot data use `robo.from_lerobot(dataset, image="observation.images.front")` on ordered rows with CHW frames. For RLDS use `robo.from_rlds(episodes, image="image", action=lambda step: step["action"]["world_vector"])` on nested unbatched episodes with HWC frames. Both accept a state key, window and stride. Pass CPU data in uint8 or normalized [0,1] floats. Dataset downloads and decoding remain in your existing data pipeline. Match the model image size, action dimension and history plus prediction length to the clips.

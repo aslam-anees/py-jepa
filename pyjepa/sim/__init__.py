@@ -40,6 +40,10 @@ class WorldEnv:
 
 
 def make(name, *, size=64, **options):
+    if name.startswith("mujoco:"):
+        from ..robo.physics import Robot
+
+        return Robot(name[7:], size, **options)
     if name.startswith("newton:"):
         from .newton import NewtonEnv
 
@@ -53,7 +57,7 @@ def make(name, *, size=64, **options):
 
         return GymEnv(name[4:], size, **options)
     if name not in worlds.WORLDS:
-        raise ValueError("Choose rooms, arm, gym:<id>, newton:<urdf> or matlab:<function>")
+        raise ValueError("Choose rooms, arm, gym:<id>, mujoco:<file>, newton:<urdf> or matlab:<function>")
     return WorldEnv(worlds.WORLDS[name], size, **options)
 
 
