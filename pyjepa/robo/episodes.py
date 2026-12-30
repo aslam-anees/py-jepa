@@ -76,6 +76,19 @@ def from_rlds(episodes, *, window=7, stride=1, image="image", state=None, action
     return _windows(rows(), window, stride)
 
 
+def _rgb(msg):
+    if msg.encoding not in ("rgb8", "bgr8") or msg.step < msg.width * 3:
+        raise ValueError("Expected rgb8 or bgr8 with a valid row stride")
+    pixels = (
+        np.asarray(msg.data)
+        .reshape(msg.height, msg.step)[:, : msg.width * 3]
+        .reshape(msg.height, msg.width, 3)
+    )
+    if msg.encoding == "bgr8":
+        pixels = pixels[..., ::-1]
+    return pixels
+
+
 def from_rosbag(path, *, image, action, state=None, max_age=0.1, window=7, stride=1):
     """Read one ROS bag episode using recording timestamps and causal sample-and-hold.
 
@@ -125,13 +138,6 @@ def from_rosbag(path, *, image, action, state=None, max_age=0.1, window=7, strid
                 if last is not None and not 0 < stamp - last <= limit:
                     index += 1
                 last = stamp
-                if msg.encoding not in ("rgb8", "bgr8") or msg.step < msg.width * 3:
-                    raise ValueError("Expected rgb8 or bgr8 with a valid row stride")
-                pixels = msg.data.reshape(msg.height, msg.step)[:, : msg.width * 3].reshape(
-                    msg.height, msg.width, 3
-                )
-                if msg.encoding == "bgr8":
-                    pixels = pixels[..., ::-1]
-                yield 0, index, _frame(pixels, latest[action][1], latest[state][1] if state else None)
+                yield 0, index, _frame(_rgb(msg), latest[action][1], latest[state][1] if state else None)
 
     return _windows(rows(), window, stride)
