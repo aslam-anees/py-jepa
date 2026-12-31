@@ -30,19 +30,6 @@ Run `python -m pip install "pyjepa[robo,matlab,vla]"` and start `pyjepa studio`.
 
 [Try the three workspaces](https://github.com/aslam-anees/py-jepa/blob/src/docs/workspaces.md) · [Train on simulated and recorded clips](https://github.com/aslam-anees/py-jepa/blob/src/docs/robo.md)
 
-### Why did the gripper drop the block?
-
-Install `pyjepa[robo]`. In Studio, press **⌘K** or **Ctrl+K**, search **Lift**, then try **0.2 N** and **one retry**. Compare measured pad forces with lift and slip. Export the trace as NumPy or MATLAB data.
-
-```python
-from pyjepa import robo
-
-trial = robo.grasp(0.2, retries=1, diagnostics=True)
-print(trial["lifted"], trial["pad_force"][-1])  # left and right normal forces in N
-```
-
-[Watch the narrated simulation demo](https://github.com/aslam-anees/py-jepa/releases/download/v0.7.0/pyjepa-0.7.0.mp4)
-
 ## Train from a tensor
 
 This small CPU example exercises training, inference and export. Replace the random input with normalized images for real training.
@@ -96,6 +83,19 @@ with torch.no_grad():
 ```
 
 TemporalJEPA is a compact recurrent design inspired by [forward prediction in time-series JEPA](https://arxiv.org/abs/2606.07031). A causal GRU encodes the prefix. Each training target comes from one held-out observation. Forecasts are embeddings. Fit a supervised readout to obtain values in the original units. Split by time before making windows to avoid leakage. Both SIGReg models need at least two samples per training batch.
+
+### Why did the gripper drop the block?
+
+Install `pyjepa[robo]`. In Studio, press **⌘K** or **Ctrl+K**, search **Lift**, then try **0.2 N** and **one retry**. Compare measured pad forces with lift and slip. Export the trace as NumPy or MATLAB data.
+
+```python
+from pyjepa import robo
+
+trial = robo.grasp(0.2, retries=1, diagnostics=True)
+print(trial["lifted"], trial["pad_force"][-1])  # left and right normal forces in N
+```
+
+[Watch the narrated simulation demo](https://github.com/aslam-anees/py-jepa/releases/download/v0.7.0/pyjepa-0.7.0.mp4)
 
 ### Train from a folder
 
