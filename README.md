@@ -16,9 +16,9 @@ pyjepa studio                   # local dashboard on Python 3.11+
 
 **Try the planner** · Open Studio, choose **Planner → Robot arm** and press Play. Watch the model compare candidate moves, then switch to **Act** to see the result. The built-in worlds run on CPU.
 
-## Studio workspaces · 0.7 preview
+## Studio workspaces · 0.7.0
 
-From a `robo-0.7` checkout, run `python -m pip install -e ".[robo,matlab,vla]"` and start `pyjepa studio`. Each extra is optional.
+Run `python -m pip install "pyjepa[robo,matlab,vla]"` and start `pyjepa studio`. Each extra is optional.
 
 | Workspace | What you can do |
 | --- | --- |
@@ -26,9 +26,22 @@ From a `robo-0.7` checkout, run `python -m pip install -e ".[robo,matlab,vla]"` 
 | **VLA** | Train a small vision-language-action policy in simulation or query an external vla-eval server. |
 | **Robotics** | Simulate a MuJoCo arm and gripper, record ROS clips, plan paths and compare feedback controllers. |
 
-**Try a physics experiment** · Open **Robotics → Simulator → MuJoCo pen**. Change grip force and replay the same poses with two pen thicknesses. View [the experiment and results](docs/pen.md) or inspect a Unitree Dex5s evaluation JSON. In **VLA → Policy lab**, blend two learned instructions and compare trajectories. **Studio → Inputs** supports optional camera snapshots and microphone recordings.
+**Try a physics experiment** · Open **Robotics → Simulator → MuJoCo pen**. Change grip force and replay the same poses with two pen thicknesses. View [the experiment and results](https://github.com/aslam-anees/py-jepa/blob/src/docs/pen.md) or inspect a Unitree Dex5s evaluation JSON. In **VLA → Policy lab**, blend two learned instructions and compare trajectories. **Studio → Inputs** supports optional camera snapshots and microphone recordings.
 
-[Try the three workspaces](docs/workspaces.md) · [Train on simulated and recorded clips](docs/robo.md)
+[Try the three workspaces](https://github.com/aslam-anees/py-jepa/blob/src/docs/workspaces.md) · [Train on simulated and recorded clips](https://github.com/aslam-anees/py-jepa/blob/src/docs/robo.md)
+
+### Why did the gripper drop the block?
+
+Install `pyjepa[robo]`. In Studio, press **⌘K** or **Ctrl+K**, search **Lift**, then try **0.2 N** and **one retry**. Compare measured pad forces with lift and slip. Export the trace as NumPy or MATLAB data.
+
+```python
+from pyjepa import robo
+
+trial = robo.grasp(0.2, retries=1, diagnostics=True)
+print(trial["lifted"], trial["pad_force"][-1])  # left and right normal forces in N
+```
+
+[Watch the narrated simulation demo](https://github.com/aslam-anees/py-jepa/releases/download/v0.7.0/pyjepa-0.7.0.mp4)
 
 ## Train from a tensor
 
@@ -176,7 +189,9 @@ pip install "pyjepa[video]"     # av + decord for video loading
 pip install "pyjepa[data]"      # h5py + datasets for trajectory data
 pip install "pyjepa[train]"     # wandb + tensorboard experiment tracking
 pip install "pyjepa[planning]"  # scipy for advanced planning utilities
-pip install "pyjepa[all]"       # everything above
+pip install "pyjepa[robo]"      # MuJoCo, ROS bags and rosbridge
+pip install "pyjepa[vla]"       # vla-eval client and server
+pip install "pyjepa[all]"       # above extras, excludes separate OpenVLA and FineART environments
 ```
 
 Studio is included on Python 3.11+. Newton, Warp, Gymnasium and MATLAB support are optional. Live MATLAB functions require a separate matching MATLAB Engine installation, even with `[all]`.
@@ -867,4 +882,4 @@ If you use `pyjepa` in your research, please cite the relevant works:
 
 Use PyJEPA to train and deploy AI models, build robotics applications, run research experiments and ship commercial software. You can also adapt PyJEPA to your workflow and share your changes under the [PolyForm Perimeter License 1.0.1](https://polyformproject.org/licenses/perimeter/1.0.1).
 
-[License](https://github.com/aslam-anees/py-jepa/blob/v0.6.1/LICENSE) · [Third-party notices](https://github.com/aslam-anees/py-jepa/blob/v0.6.1/NOTICE)
+[License](https://github.com/aslam-anees/py-jepa/blob/v0.7.0/LICENSE) · [Third-party notices](https://github.com/aslam-anees/py-jepa/blob/v0.7.0/NOTICE)

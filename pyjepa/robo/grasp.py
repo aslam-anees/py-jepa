@@ -7,11 +7,12 @@ import numpy as np
 from .physics import Robot
 
 
-def grasp(force=3.0, *, friction=0.8, mass=0.1, render=False, retries=0):
+def grasp(force=3.0, *, friction=0.8, mass=0.1, render=False, retries=0, diagnostics=False):
     """Lift a block and optionally retry failed lifts in the same scene.
 
     Each retry opens the pads, returns to table height and increases the
     inward force by 1 N per jaw, up to 10 N. Attempt zero marks recovery.
+    With diagnostics, record qpos and summed normal force (N) at each pad.
     """
     if type(retries) is not int or not 0 <= retries <= 5:
         raise ValueError("Use an integer retry count from 0 to 5")
@@ -32,10 +33,25 @@ def grasp(force=3.0, *, friction=0.8, mass=0.1, render=False, retries=0):
             m.actuator_ctrlrange[1:, 0] = -1
             env.bounds[1:, 0] = -1
         records = []
+        positions, forces = [], []
+        cube = m.geom("cube").id
+        pads = [m.geom(name).id for name in ("pad_l", "pad_r")]
+        wrench = np.empty(6)
 
         def step(height, grip, attempt):
             env.step([height, grip, grip])
             d = env.data
+            if diagnostics:
+                positions.append(d.qpos.copy())
+                normal = np.zeros(2)
+                for index, contact in enumerate(d.contact):
+                    pair = (contact.geom1, contact.geom2)
+                    if cube in pair and contact.efc_address >= 0:
+                        other = pair[1] if pair[0] == cube else pair[0]
+                        if other in pads:
+                            env.mj.mj_contactForce(m, d, index, wrench)
+                            normal[pads.index(other)] += wrench[0]
+                forces.append(normal)
             records.append(
                 [
                     d.body("block").xpos[2],
@@ -69,6 +85,8 @@ def grasp(force=3.0, *, friction=0.8, mass=0.1, render=False, retries=0):
         }
         if retries:
             result.update(attempt=attempts.astype(int), force=grip, opening=0.094 - closure)
+        if diagnostics:
+            result.update(qpos=np.asarray(positions), pad_force=np.asarray(forces))
         if render:
             result["image"] = env.render()
         return result

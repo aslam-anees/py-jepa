@@ -1,6 +1,6 @@
-# Studio workspaces · 0.7 preview
+# Studio workspaces · 0.7.0
 
-Use Python 3.11 or 3.12 for the full preview. From a checkout of the `robo-0.7` branch, run `python -m pip install -e ".[robo,matlab,vla]"` and then `pyjepa studio`. Pick individual extras if you only need one workflow.
+Use Python 3.11 or 3.12 for the full workspace. Run `python -m pip install "pyjepa[robo,matlab,vla]"` and then `pyjepa studio`. Pick individual extras if you only need one workflow.
 
 | Workspace | Start here | Result |
 | --- | --- | --- |

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from .control import PID, astar
+from .dynamics import InverseDynamics
 from .episodes import from_lerobot, from_rlds, from_rosbag
 from .graph import Graph
 from .grasp import grasp
@@ -17,6 +18,7 @@ __all__ = [
     "PID",
     "REACHER",
     "Graph",
+    "InverseDynamics",
     "LinearPlant",
     "OccupancyGrid",
     "ROSRecorder",

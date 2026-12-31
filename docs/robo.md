@@ -118,3 +118,25 @@ print(trace["lifted"], trace["slip"][-1])
 ```
 
 Height and vertical slip are in metres. Contacts count all active simulation contacts, including floor contact. This small experiment illustrates sensitivity to contact parameters and does not predict the capacity of a real gripper.
+
+### Teach the encoder about actions
+
+Inspired by [A²-JEPA](https://github.com/lijin686686/a2-jepa), this optional inverse dynamics objective asks which command moved one embedding to the next. Use a single episode per sequence and record the action actually executed after clipping. For a LeWM model with 96-dimensional embeddings and two controls, create the head once and optimize both modules.
+
+```python
+import torch
+from pyjepa.robo import InverseDynamics
+
+head = InverseDynamics(96, 2).to(next(model.parameters()).device)
+optimizer = torch.optim.AdamW([*model.parameters(), *head.parameters()], lr=1e-4)
+
+def update(pixels, actions, prediction_loss):
+    optimizer.zero_grad()
+    z = model.encode(pixels)
+    loss = prediction_loss + 0.1 * head.loss(z, actions)
+    loss.backward()
+    optimizer.step()
+    return loss.detach()
+```
+
+Pass a differentiable world-model loss for the same batch. Reuse its embeddings when available to avoid a second encoder pass. Actions have shape (batch, time − 1, 2). A final unpaired command is also accepted and ignored. Save the head and optimizer for resumed training. Inference only needs the world model. This auxiliary loss alone cannot establish that a planner uses actions correctly.

@@ -201,3 +201,25 @@ def test_retry_failed_grasp():
     assert not heavy["lifted"] and heavy["attempt"][-1] == 3
     with pytest.raises(ValueError):
         robo.grasp(retries=-1)
+
+
+def test_inverse_supervision():
+    head = robo.InverseDynamics(4, 2)
+    z = torch.randn(3, 5, 4, requires_grad=True)
+    commands = torch.randn(3, 5, 2)
+    loss = head.loss(z, commands)
+    torch.testing.assert_close(loss, head.loss(z, commands[:, :-1]))
+    loss.backward()
+    assert z.grad.abs().sum() > 0
+    assert head.net[0].weight.grad.abs().sum() > 0
+    with pytest.raises(ValueError):
+        head.loss(z, commands[:, :1])
+
+
+def test_gripper_contacts():
+    pytest.importorskip("mujoco")
+    result = robo.grasp(2, diagnostics=True)
+    assert result["pad_force"].shape == (300, 2)
+    assert not result["pad_force"][0].any()
+    np.testing.assert_allclose(result["pad_force"][-1], [2, 2], atol=0.05)
+    assert result["qpos"].shape[0] == len(result["time"])

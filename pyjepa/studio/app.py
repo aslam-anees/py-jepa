@@ -2088,7 +2088,9 @@ def sensor_scene(world, states, actions):
 
 
 def simulator():
-    title("Simulator", "Solid is what happens. The dashed ghost is what the model expected.")
+    title("Simulator", "Choose a scene to test a controller or inspect model predictions.")
+    if "pending_scene" in st.session_state:
+        st.session_state["sim_source"] = st.session_state.pop("pending_scene")
     source = st.selectbox(
         "Source",
         ["Built-in and Gymnasium", "MuJoCo arm", "MuJoCo gripper", "MuJoCo pen", "Newton URDF", "MATLAB function (experimental)"],
@@ -2692,17 +2694,25 @@ def spotlight():
     options |= {f"Watch {r.name}": ("training", r.name) for r in found}
     options |= {f"Check the health of {r.name}": ("health", r.name) for r in found}
     options |= {f"Look inside {r.name}": ("inspect", r.name) for r in found if r.weights}
+    tasks = {
+        "Lift a block · measure grip and slip": "MuJoCo gripper",
+        "Reach a target · tune PID": "MuJoCo arm",
+        "Spin a pen · compare thicknesses": "MuJoCo pen",
+    }
+    options.update({task: ("simulator", None) for task in tasks})
     choice = st.selectbox(
         "Search",
         list(options),
         index=None,
-        placeholder="Type a page or a run",
+        placeholder="Find a task, page or run",
         key="spot",
         label_visibility="collapsed",
     )
     st.caption("Open this from anywhere with Ctrl K, or ⌘ K on a Mac.")
     if choice:
         page, name = options[choice]
+        if choice in tasks:
+            st.session_state["pending_scene"] = tasks[choice]
         if name:
             choose(name)
         go(page)
